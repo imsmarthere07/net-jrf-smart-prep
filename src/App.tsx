@@ -3,7 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AppProvider, useApp } from './context/AppContext';
 import { AdminPortal } from './pages/admin/AdminPortal';
-import { AdminLoginPage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthPages';
+import { AdminLoginPage, LegalPage, LoginPage } from './pages/public/AuthPages';
 import { LandingPage } from './pages/public/LandingPage';
 import { AITeacherPage } from './pages/student/AITeacherPage';
 import { DailyNotesPage } from './pages/student/DailyNotesPage';
@@ -37,8 +37,8 @@ export const AppRoutes: React.FC = () => (
     <Route path="/" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/admin/login" element={<AdminLoginPage />} />
-    <Route path="/register" element={<RegisterPage />} />
-    <Route path="/reset-password" element={<ResetPasswordPage />} />
+    <Route path="/register" element={<Navigate to="/login" replace />} />
+    <Route path="/reset-password" element={<Navigate to="/login" replace />} />
     <Route path="/privacy" element={<LegalPage type="privacy" />} />
     <Route path="/terms" element={<LegalPage type="terms" />} />
 

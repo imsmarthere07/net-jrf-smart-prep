@@ -2,7 +2,12 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { INITIAL_STUDY_MATERIALS, TEST_1_ALL_QUESTIONS, TEST_1_EXAMS } from '../data/test1Questions';
 import { loadCompletedAttempts, saveCompletedAttempt } from '../lib/examEngine';
-import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  callCodeAuthApi,
+  getStoredSessionToken,
+  setStoredSessionToken,
+} from '../lib/codeAuth';
+import { getSupabaseConfigDiagnostic, isSupabaseConfigured } from '../lib/supabase';
 import {
   deleteStudyMaterialFromDB,
   deleteVideoResourceFromDB,
@@ -70,10 +75,11 @@ interface AppContextValue {
   toggleStudentActive: (studentId: string) => void;
   approveStudent: (studentId: string) => void;
   rejectStudent: (studentId: string) => void;
-  login: (email: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string }>;
-  register: (params: { fullName?: string; email: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
-  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
-  updatePassword: (newPassword: string) => Promise<{ ok: boolean; message: string }>;
+  createStudentAccount: (fullName: string) => Promise<{ ok: boolean; studentId?: string; accessCode?: string; error?: string }>;
+  resetStudentAccessCode: (studentId: string) => Promise<{ ok: boolean; accessCode?: string; error?: string }>;
+  refreshManagedStudents: () => Promise<void>;
+  loginWithStudentCode: (accessCode: string, studentId?: string) => Promise<{ ok: boolean; error?: string }>;
+  loginWithAdminSecret: (adminSecret: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   updateProfile: (patch: Partial<StudentAcademicProfile>) => void;
   attempts: ExamAttemptRecord[];
@@ -171,7 +177,7 @@ function readJson<T>(key: string, fallback: T): T {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<StudentAcademicProfile | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(isSupabaseConfigured && supabase));
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getStoredSessionToken()));
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [registrationMode, setRegistrationModeState] = useState<'invite_only' | 'admin_approval'>(() =>
@@ -223,62 +229,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Hydrate authenticated user strictly from Supabase Auth session (never localStorage or hardcoded defaults)
   useEffect(() => {
-    // Clean up any legacy insecure session cache key
     try {
       localStorage.removeItem('netjrf_session_user');
     } catch {
       // ignore
     }
 
-    if (!isSupabaseConfigured || !supabase) {
+    const token = getStoredSessionToken();
+    if (!token) {
       setAuthLoading(false);
       return;
     }
 
     let mounted = true;
+    callCodeAuthApi('verify_session', { token }).then(async (res) => {
+      if (!mounted) return;
+      if (!res.ok || !res.subjectId) {
+        setStoredSessionToken(null);
+        setUser(null);
+        setAuthLoading(false);
+        return;
+      }
 
-    const hydrateUser = async (uid: string, email: string) => {
-      const dbProfile = await fetchStudentProfileFromDB(uid);
-      // Verify role strictly from server-side DB; default to 'student'
-      const verifiedRole: UserRole = dbProfile?.role === 'admin' ? 'admin' : 'student';
+      const dbProfile = res.role === 'student' ? await fetchStudentProfileFromDB(res.subjectId) : null;
+      const verifiedRole: UserRole = res.role === 'admin' ? 'admin' : 'student';
       const profile: StudentAcademicProfile = sanitizeUnauthorizedDefaults({
         ...DEFAULT_STUDENT_PROFILE,
         ...(dbProfile || {}),
-        studentId: uid,
-        email,
+        studentId: res.subjectId,
+        fullName: dbProfile?.fullName || res.fullName || '',
+        email: '',
         role: verifiedRole,
       });
       if (mounted) {
         setUser(profile);
         setAuthLoading(false);
       }
-    };
-
-    supabase.auth.getSession().then(({ data }) => {
-      const sessionUser = data.session?.user;
-      if (sessionUser) {
-        void hydrateUser(sessionUser.id, sessionUser.email || '');
-      } else if (mounted) {
-        setUser(null);
-        setAuthLoading(false);
-      }
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setIsRecoveryMode(true);
-      }
-      if (session?.user) {
-        void hydrateUser(session.user.id, session.user.email || '');
-      } else if (mounted) {
-        setUser(null);
-        setAuthLoading(false);
-      }
     });
 
     return () => {
       mounted = false;
-      sub.subscription.unsubscribe();
     };
   }, []);
 
@@ -311,156 +301,143 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(STORAGE_KEYS.EXAM_DATE, JSON.stringify(date));
   };
 
-  const login = async (
-    email: string,
-    password: string,
-    expectedRole?: UserRole
+  const loginWithStudentCode = async (
+    accessCode: string,
+    studentId?: string
   ): Promise<{ ok: boolean; error?: string }> => {
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !password) {
-      return { ok: false, error: 'कृपया अपना ईमेल और पासवर्ड दर्ज करें (Please enter email and password).' };
+    const cleanCode = accessCode.trim().toUpperCase();
+    const cleanId = studentId?.trim().toUpperCase() || '';
+    if (!cleanCode) {
+      return { ok: false, error: 'Please enter your assigned access code.' };
     }
-
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured) {
       return {
         ok: false,
-        error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured. Please configure Supabase Auth.',
+        error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
       };
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
+    const res = await callCodeAuthApi('student_login', {
+      accessCode: cleanCode,
+      ...(cleanId ? { studentId: cleanId } : {}),
     });
 
-    if (error || !data.user) {
-      return { ok: false, error: error?.message || 'Invalid email or password.' };
+    if (!res.ok || !res.token || !res.subjectId) {
+      return { ok: false, error: res.error || 'Invalid access code or account unavailable.' };
     }
 
-    const dbProfile = await fetchStudentProfileFromDB(data.user.id);
-    const verifiedRole: UserRole = dbProfile?.role === 'admin' ? 'admin' : 'student';
-
-    if (expectedRole === 'admin' && verifiedRole !== 'admin') {
-      await supabase.auth.signOut();
-      return {
-        ok: false,
-        error: 'Access Denied: This account does not have Administrator privileges.',
-      };
-    }
-
-    if (dbProfile && (dbProfile.isActive === false || dbProfile.approvalStatus === 'deactivated')) {
-      await supabase.auth.signOut();
-      return {
-        ok: false,
-        error: 'This account is deactivated. Please contact the administrator.',
-      };
-    }
-
+    setStoredSessionToken(res.token);
+    const dbProfile = await fetchStudentProfileFromDB(res.subjectId);
     const profile: StudentAcademicProfile = sanitizeUnauthorizedDefaults({
       ...DEFAULT_STUDENT_PROFILE,
       ...(dbProfile || {}),
-      studentId: data.user.id,
-      email: data.user.email || cleanEmail,
-      role: verifiedRole,
+      studentId: res.subjectId,
+      fullName: dbProfile?.fullName || res.fullName || '',
+      email: '',
+      role: 'student',
     });
 
     setUser(profile);
-    void logAuditEvent(profile.studentId, 'USER_LOGIN', 'auth', profile.studentId, {
-      role: verifiedRole,
-    });
+    void logAuditEvent(profile.studentId, 'STUDENT_CODE_LOGIN', 'auth', profile.studentId, {});
     return { ok: true };
   };
 
-  const register = async (params: {
-    fullName?: string;
-    email: string;
-    password: string;
-    acceptedPolicies: boolean;
-  }): Promise<{ ok: boolean; message: string }> => {
-    if (!params.acceptedPolicies) {
-      return {
-        ok: false,
-        message: 'Please accept the Privacy Policy and Terms & Conditions to create an account.',
-      };
+  const loginWithAdminSecret = async (adminSecret: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!adminSecret.trim()) {
+      return { ok: false, error: 'Please enter the owner administrator secret.' };
     }
-    if (params.password.length < 8) {
+    if (!isSupabaseConfigured) {
       return {
         ok: false,
-        message: 'Password must be at least 8 characters long.',
-      };
-    }
-    if (!isSupabaseConfigured || !supabase) {
-      return {
-        ok: false,
-        message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
+        error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
       };
     }
 
-    const redirectTo = `${window.location.origin}${window.location.pathname}#/login`;
-    const { data, error } = await supabase.auth.signUp({
-      email: params.email.trim(),
-      password: params.password,
-      options: {
-        emailRedirectTo: redirectTo,
-        data: { full_name: params.fullName?.trim() || '' },
-      },
-    });
-
-    if (error) {
-      return { ok: false, message: error.message };
+    const res = await callCodeAuthApi('admin_login', { adminSecret });
+    if (!res.ok || !res.token || res.role !== 'admin') {
+      return { ok: false, error: res.error || 'Invalid administrator credentials.' };
     }
 
-    // Supabase returns empty identities if email already exists when confirmation is enabled
-    if (data.user && data.user.identities && data.user.identities.length === 0) {
-      return {
-        ok: false,
-        message: 'An account with this email already exists. Please sign in or reset your password.',
-      };
-    }
-
-    return {
-      ok: true,
-      message:
-        'Verification email sent! Please check your inbox and verify your email address before signing in.',
+    setStoredSessionToken(res.token);
+    const adminProfile: StudentAcademicProfile = {
+      ...DEFAULT_STUDENT_PROFILE,
+      studentId: res.subjectId || 'owner-admin',
+      fullName: res.fullName || 'Academy Owner',
+      email: '',
+      role: 'admin',
     };
-  };
-
-  const requestPasswordReset = async (email: string): Promise<{ ok: boolean; message: string }> => {
-    if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
-    }
-    const redirectTo = `${window.location.origin}${window.location.pathname}#/reset-password`;
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
-    if (error) {
-      return { ok: false, message: error.message };
-    }
-    return {
-      ok: true,
-      message: 'Password recovery link sent! Please check your registered email inbox.',
-    };
-  };
-
-  const updatePassword = async (newPassword: string): Promise<{ ok: boolean; message: string }> => {
-    if (newPassword.length < 8) {
-      return { ok: false, message: 'New password must be at least 8 characters long.' };
-    }
-    if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
-    }
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      return { ok: false, message: error.message };
-    }
-    setIsRecoveryMode(false);
-    return { ok: true, message: 'Password updated successfully! You can now sign in with your new password.' };
+    setUser(adminProfile);
+    return { ok: true };
   };
 
   const logout = async () => {
-    if (isSupabaseConfigured && supabase) {
-      await supabase.auth.signOut();
+    const token = getStoredSessionToken();
+    if (token && isSupabaseConfigured) {
+      await callCodeAuthApi('logout', { token }, token);
     }
+    setStoredSessionToken(null);
     setUser(null);
     setIsRecoveryMode(false);
+  };
+
+  const refreshManagedStudents = async () => {
+    if (user?.role !== 'admin') return;
+    const token = getStoredSessionToken();
+    if (!token) return;
+    const res = await callCodeAuthApi('admin_list_students', {}, token);
+    if (res.ok && res.students) {
+      const mapped: StudentAcademicProfile[] = res.students.map((s) => ({
+        ...DEFAULT_STUDENT_PROFILE,
+        studentId: s.student_id,
+        fullName: s.full_name,
+        isActive: s.is_active,
+        approvalStatus: s.is_active ? 'approved' : 'deactivated',
+        role: 'student',
+      }));
+      setManagedStudents(mapped);
+      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(mapped));
+    }
+  };
+
+  const createStudentAccount = async (
+    fullName: string
+  ): Promise<{ ok: boolean; studentId?: string; accessCode?: string; error?: string }> => {
+    if (user?.role !== 'admin') return { ok: false, error: 'Unauthorized' };
+    const token = getStoredSessionToken();
+    if (!token) return { ok: false, error: 'Missing admin session.' };
+
+    const res = await callCodeAuthApi('admin_create_student', { fullName: fullName.trim() }, token);
+    if (!res.ok || !res.studentId || !res.accessCode) {
+      return { ok: false, error: res.error || 'Failed to create student account.' };
+    }
+
+    const created: StudentAcademicProfile = {
+      ...DEFAULT_STUDENT_PROFILE,
+      studentId: res.studentId,
+      fullName: fullName.trim(),
+      isActive: true,
+      approvalStatus: 'approved',
+      role: 'student',
+    };
+    setManagedStudents((prev) => {
+      const next = [created, ...prev.filter((s) => s.studentId !== created.studentId)];
+      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(next));
+      return next;
+    });
+    return { ok: true, studentId: res.studentId, accessCode: res.accessCode };
+  };
+
+  const resetStudentAccessCode = async (
+    studentId: string
+  ): Promise<{ ok: boolean; accessCode?: string; error?: string }> => {
+    if (user?.role !== 'admin') return { ok: false, error: 'Unauthorized' };
+    const token = getStoredSessionToken();
+    if (!token) return { ok: false, error: 'Missing admin session.' };
+    const res = await callCodeAuthApi('admin_reset_student_code', { studentId }, token);
+    if (!res.ok || !res.accessCode) {
+      return { ok: false, error: res.error || 'Failed to reset access code.' };
+    }
+    return { ok: true, accessCode: res.accessCode };
   };
 
   const updateProfile = (patch: Partial<StudentAcademicProfile>) => {
@@ -480,19 +457,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleStudentActive = (studentId: string) => {
     if (user?.role !== 'admin') return;
+    let nextActive = false;
     setManagedStudents((prev) => {
-      const next = prev.map((s) =>
-        s.studentId === studentId
-          ? {
-              ...s,
-              isActive: !s.isActive,
-              approvalStatus: (!s.isActive ? 'approved' : 'deactivated') as 'approved' | 'deactivated',
-            }
-          : s
-      );
+      const next = prev.map((s) => {
+        if (s.studentId !== studentId) return s;
+        nextActive = !s.isActive;
+        return {
+          ...s,
+          isActive: nextActive,
+          approvalStatus: (nextActive ? 'approved' : 'deactivated') as 'approved' | 'deactivated',
+        };
+      });
       localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(next));
       return next;
     });
+    const token = getStoredSessionToken();
+    if (token && isSupabaseConfigured) {
+      void callCodeAuthApi('admin_toggle_student_status', { studentId, isActive: nextActive }, token);
+    }
   };
 
   const approveStudent = (studentId: string) => {
@@ -810,10 +792,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleStudentActive,
         approveStudent,
         rejectStudent,
-        login,
-        register,
-        requestPasswordReset,
-        updatePassword,
+        createStudentAccount,
+        resetStudentAccessCode,
+        refreshManagedStudents,
+        loginWithStudentCode,
+        loginWithAdminSecret,
         logout,
         updateProfile,
         attempts,
