@@ -13,6 +13,23 @@ export async function fetchStudentProfileFromDB(
   userId: string
 ): Promise<Partial<StudentAcademicProfile> | null> {
   if (!isSupabaseConfigured || !supabase) return null;
+
+  // Verify role via trusted server-side RPC first, then user_roles table
+  let resolvedRole: 'admin' | 'student' = 'student';
+  const { data: rpcRole, error: rpcErr } = await supabase.rpc('get_my_role');
+  if (!rpcErr && rpcRole === 'admin') {
+    resolvedRole = 'admin';
+  } else {
+    const { data: roleRow } = await supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (roleRow?.role === 'admin') {
+      resolvedRole = 'admin';
+    }
+  }
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('full_name, email, preferred_language, is_active, approval_status')
@@ -25,13 +42,11 @@ export async function fetchStudentProfileFromDB(
     .eq('student_id', userId)
     .maybeSingle();
 
-  const { data: roleRow } = await supabase
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (!profile) return null;
+  if (!profile) {
+    return resolvedRole === 'admin'
+      ? { studentId: userId, role: 'admin', isActive: true, approvalStatus: 'approved' }
+      : null;
+  }
 
   return {
     studentId: userId,
@@ -40,7 +55,7 @@ export async function fetchStudentProfileFromDB(
     preferredLanguage: profile.preferred_language || 'hi',
     isActive: profile.is_active,
     approvalStatus: profile.approval_status,
-    role: roleRow?.role === 'admin' ? 'admin' : 'student',
+    role: resolvedRole,
     ...(academic
       ? {
           college: academic.college || '',

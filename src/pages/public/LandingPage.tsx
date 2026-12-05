@@ -142,7 +142,7 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
           <Link
-            to="/login"
+            to="/app/tests"
             className="shrink-0 px-5 py-2.5 rounded-xl bg-[#18243D] text-white text-xs font-semibold hover:bg-[#0A1F44]"
           >
             Attempt Test 1
@@ -156,12 +156,18 @@ export const LandingPage: React.FC = () => {
           <div>
             © {new Date().getFullYear()} NET/JRF Smart Academy • Contact: support@netjrf.academy
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <Link to="/privacy" className="hover:text-white underline">
               Privacy Policy
             </Link>
             <Link to="/terms" className="hover:text-white underline">
               Terms & Conditions
+            </Link>
+            <Link to="/login" className="hover:text-white underline">
+              Student Login
+            </Link>
+            <Link to="/admin/login" className="text-[#C7A45A] hover:text-white underline font-semibold">
+              Owner Admin Login
             </Link>
           </div>
         </div>

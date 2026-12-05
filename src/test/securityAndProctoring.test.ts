@@ -13,6 +13,7 @@ import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } fr
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
 import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
+import { LandingPage } from '../pages/public/LandingPage';
 
 describe('Security, Authentication & Proctoring Verification', () => {
   it('LoginPage renders blank email and password inputs with Login and First-Time Signup tabs', () => {
@@ -29,6 +30,14 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(passInput.value).toBe('');
     expect(screen.getAllByRole('button', { name: /^Login$/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: /First-Time Signup/i })).toBeInTheDocument();
+    const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
+    expect(adminLink).toHaveAttribute('href', '#/admin/login');
+  });
+
+  it('LandingPage footer exposes Owner Admin Login link to #/admin/login', () => {
+    render(React.createElement(HashRouter, null, React.createElement(LandingPage)));
+    const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
+    expect(adminLink).toHaveAttribute('href', '#/admin/login');
   });
 
   it('AdminLoginPage renders blank owner credentials without sandbox bypass notice', () => {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link, NavLink, Route, Routes } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Flame,
   KeyRound,
   LayoutDashboard,
+  LogOut,
   PlusCircle,
   Settings,
   ShieldAlert,
@@ -40,18 +41,18 @@ import {
 } from '../../types';
 
 const ADMIN_LINKS = [
-  { to: '/admin', label: 'Executive Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/admin/students', label: 'Student Management', icon: Users },
-  { to: '/admin/notes', label: 'Content & PDF Upload', icon: FileText },
-  { to: '/admin/mcq-builder', label: 'MCQ Question Builder', icon: PlusCircle },
+  { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/admin/notes', label: 'Study Materials / PDF Upload', icon: FileText },
+  { to: '/admin/tests', label: 'Test Management', icon: BookOpen },
   { to: '/admin/questions', label: 'Question Bank', icon: ClipboardList },
+  { to: '/admin/mcq-builder', label: 'MCQ Question Builder', icon: PlusCircle },
   { to: '/admin/upload', label: 'OCR Paper Import', icon: Upload },
   { to: '/admin/answers', label: 'Answer Key Mgmt', icon: KeyRound },
-  { to: '/admin/tests', label: 'Test Management', icon: BookOpen },
-  { to: '/admin/videos', label: 'YouTube Hub Manager', icon: Youtube },
-  { to: '/admin/motivation', label: 'Motivation & Exam Date', icon: Flame },
+  { to: '/admin/videos', label: 'YouTube Learning Hub', icon: Youtube },
+  { to: '/admin/motivation', label: 'Motivation Videos', icon: Flame },
+  { to: '/admin/students', label: 'Student Management', icon: Users },
   { to: '/admin/monitoring', label: 'Exam Monitoring', icon: Eye },
-  { to: '/admin/results', label: 'Results & Analytics', icon: BarChart3 },
+  { to: '/admin/results', label: 'Analytics', icon: BarChart3 },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -68,7 +69,8 @@ const MATERIAL_CATEGORIES: MaterialCategory[] = [
 ];
 
 export const AdminPortal: React.FC = () => {
-  const { user } = useApp();
+  const { user, logout } = useApp();
+  const navigate = useNavigate();
 
   if (!user || user.role !== 'admin') {
     return (
@@ -122,6 +124,16 @@ export const AdminPortal: React.FC = () => {
             );
           })}
         </nav>
+        <div className="pt-3 border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => void logout().then(() => navigate('/admin/login'))}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-rose-200 hover:bg-rose-500/20"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>Secure Logout</span>
+          </button>
+        </div>
       </aside>
 
       <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-6xl w-full">
