@@ -3,14 +3,19 @@ import { render, screen } from '@testing-library/react';
 import { HashRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { AppProvider } from '../context/AppContext';
-import { generateStrongAccessCode, sha256Hex } from '../lib/codeAuth';
+import {
+  hasAuthCallbackInUrl,
+  mapAuthCallbackError,
+  parseAuthCallbackParams,
+  PRODUCTION_SITE_URL,
+} from '../lib/authCallback';
 import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } from '../lib/proctoring';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
 import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
 
 describe('Security, Authentication & Proctoring Verification', () => {
-  it('LoginPage renders code-based login without Gmail, registration, or forgot-password fields', () => {
+  it('LoginPage renders blank email and password inputs with Login and First-Time Signup tabs', () => {
     render(
       React.createElement(
         AppProvider,
@@ -18,16 +23,15 @@ describe('Security, Authentication & Proctoring Verification', () => {
         React.createElement(HashRouter, null, React.createElement(LoginPage))
       )
     );
-    const idInput = screen.getByPlaceholderText(/Enter your Student ID/i) as HTMLInputElement;
-    const codeInput = screen.getByPlaceholderText(/Enter your personal access code/i) as HTMLInputElement;
-    expect(idInput.value).toBe('');
-    expect(codeInput.value).toBe('');
-    expect(screen.queryByPlaceholderText(/Gmail/i)).toBeNull();
-    expect(screen.queryByText(/First-Time Signup/i)).toBeNull();
-    expect(screen.queryByText(/Forgot password/i)).toBeNull();
+    const emailInput = screen.getByPlaceholderText(/Enter your Gmail or email/i) as HTMLInputElement;
+    const passInput = screen.getByPlaceholderText(/Enter your password/i) as HTMLInputElement;
+    expect(emailInput.value).toBe('');
+    expect(passInput.value).toBe('');
+    expect(screen.getAllByRole('button', { name: /^Login$/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /First-Time Signup/i })).toBeInTheDocument();
   });
 
-  it('AdminLoginPage renders blank owner secret input without sandbox bypass or email', () => {
+  it('AdminLoginPage renders blank owner credentials without sandbox bypass notice', () => {
     render(
       React.createElement(
         AppProvider,
@@ -35,20 +39,30 @@ describe('Security, Authentication & Proctoring Verification', () => {
         React.createElement(HashRouter, null, React.createElement(AdminLoginPage))
       )
     );
-    const secretInput = screen.getByPlaceholderText(/Enter owner administrator secret/i) as HTMLInputElement;
-    expect(secretInput.value).toBe('');
-    expect(screen.queryByPlaceholderText(/email/i)).toBeNull();
+    const emailInput = screen.getByPlaceholderText(/Enter owner admin email/i) as HTMLInputElement;
+    const passInput = screen.getByPlaceholderText(/Enter admin password/i) as HTMLInputElement;
+    expect(emailInput.value).toBe('');
+    expect(passInput.value).toBe('');
     expect(screen.queryByText(/Sandbox Mode/i)).toBeNull();
   });
 
-  it('generates strong random access codes and SHA-256 hashes', async () => {
-    const c1 = generateStrongAccessCode();
-    const c2 = generateStrongAccessCode();
-    expect(c1).toMatch(/^NJ-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-    expect(c1).not.toBe(c2);
-    const h1 = await sha256Hex(c1);
-    expect(h1).toHaveLength(64);
-    expect(h1).not.toContain(c1);
+  it('parses PKCE, hash-fragment, and error auth callbacks for HashRouter', () => {
+    expect(PRODUCTION_SITE_URL).toBe('https://imsmarthere07.github.io/net-jrf-smart-prep/');
+    expect(hasAuthCallbackInUrl('?code=abc123', '#/auth/callback')).toBe(true);
+    expect(hasAuthCallbackInUrl('', '#access_token=tok&refresh_token=ref&type=signup')).toBe(true);
+    expect(hasAuthCallbackInUrl('', '#/login')).toBe(false);
+
+    const pkce = parseAuthCallbackParams('?code=pkce-code', '#/auth/callback');
+    expect(pkce.code).toBe('pkce-code');
+
+    const implicit = parseAuthCallbackParams('', '#access_token=at&refresh_token=rt&type=signup');
+    expect(implicit.accessToken).toBe('at');
+    expect(implicit.refreshToken).toBe('rt');
+    expect(implicit.type).toBe('signup');
+
+    const expired = mapAuthCallbackError('otp_expired', 'Email link is invalid or has expired');
+    expect(expired.canResend).toBe(true);
+    expect(expired.title).toMatch(/Expired/i);
   });
 
   it('AdminPortal blocks unauthenticated visitors with Access Denied screen', () => {

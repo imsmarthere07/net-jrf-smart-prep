@@ -2,8 +2,9 @@ import React from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AppProvider, useApp } from './context/AppContext';
+import { hasAuthCallbackInUrl } from './lib/authCallback';
 import { AdminPortal } from './pages/admin/AdminPortal';
-import { AdminLoginPage, LegalPage, LoginPage } from './pages/public/AuthPages';
+import { AdminLoginPage, AuthCallbackPage, LegalPage, LoginPage, ResetPasswordPage } from './pages/public/AuthPages';
 import { LandingPage } from './pages/public/LandingPage';
 import { AITeacherPage } from './pages/student/AITeacherPage';
 import { DailyNotesPage } from './pages/student/DailyNotesPage';
@@ -37,8 +38,9 @@ export const AppRoutes: React.FC = () => (
     <Route path="/" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/admin/login" element={<AdminLoginPage />} />
-    <Route path="/register" element={<Navigate to="/login" replace />} />
-    <Route path="/reset-password" element={<Navigate to="/login" replace />} />
+    <Route path="/auth/callback" element={<AuthCallbackPage />} />
+    <Route path="/register" element={<LoginPage />} />
+    <Route path="/reset-password" element={<ResetPasswordPage />} />
     <Route path="/privacy" element={<LegalPage type="privacy" />} />
     <Route path="/terms" element={<LegalPage type="terms" />} />
 
@@ -74,7 +76,16 @@ export const AppRoutes: React.FC = () => (
     />
 
     <Route path="/admin/*" element={<AdminPortal />} />
-    <Route path="*" element={<Navigate to="/" replace />} />
+    <Route
+      path="*"
+      element={
+        typeof window !== 'undefined' && hasAuthCallbackInUrl(window.location.search, window.location.hash) ? (
+          <AuthCallbackPage />
+        ) : (
+          <Navigate to="/" replace />
+        )
+      }
+    />
   </Routes>
 );
 

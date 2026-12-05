@@ -213,105 +213,15 @@ const AdminExecutiveDashboard: React.FC = () => {
 };
 
 const AdminStudentsView: React.FC = () => {
-  const {
-    managedStudents,
-    toggleStudentActive,
-    createStudentAccount,
-    resetStudentAccessCode,
-    refreshManagedStudents,
-    attempts,
-  } = useApp();
-  const [newStudentName, setNewStudentName] = useState('');
-  const [issuedCred, setIssuedCred] = useState<{ studentId: string; accessCode: string; label: string } | null>(null);
-  const [actionError, setActionError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActionError('');
-    setIssuedCred(null);
-    setBusy(true);
-    const res = await createStudentAccount(newStudentName);
-    setBusy(false);
-    if (!res.ok || !res.studentId || !res.accessCode) {
-      setActionError(res.error || 'Could not create student account.');
-      return;
-    }
-    setIssuedCred({
-      studentId: res.studentId,
-      accessCode: res.accessCode,
-      label: 'New Student Access Code Issued (shown once — save or share securely)',
-    });
-    setNewStudentName('');
-  };
-
-  const handleResetCode = async (studentId: string) => {
-    setActionError('');
-    setIssuedCred(null);
-    setBusy(true);
-    const res = await resetStudentAccessCode(studentId);
-    setBusy(false);
-    if (!res.ok || !res.accessCode) {
-      setActionError(res.error || 'Could not reset access code.');
-      return;
-    }
-    setIssuedCred({
-      studentId,
-      accessCode: res.accessCode,
-      label: 'Access Code Rotated (previous code & active sessions revoked)',
-    });
-  };
-
+  const { managedStudents, toggleStudentActive, approveStudent, rejectStudent, attempts } = useApp();
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-heading text-xl font-bold">Student Accounts & Access Codes</h1>
-        <button
-          type="button"
-          onClick={() => void refreshManagedStudents()}
-          className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border text-xs font-semibold"
-        >
-          Refresh from Server
-        </button>
-      </div>
-
-      <form onSubmit={handleCreate} className="card-premium p-4 flex flex-wrap items-center gap-3 text-xs">
-        <input
-          type="text"
-          required
-          placeholder="Student Full Name"
-          value={newStudentName}
-          onChange={(e) => setNewStudentName(e.target.value)}
-          className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border"
-        />
-        <button
-          type="submit"
-          disabled={busy}
-          className="px-4 py-2 rounded-xl bg-[#18243D] text-white font-semibold disabled:opacity-60"
-        >
-          {busy ? 'Generating...' : 'Create Student & Generate Code'}
-        </button>
-      </form>
-
-      {actionError && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{actionError}</div>}
-
-      {issuedCred && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
-          <div className="font-bold text-emerald-900">{issuedCred.label}</div>
-          <div>
-            Student ID: <code className="px-1.5 py-0.5 bg-white rounded border font-mono">{issuedCred.studentId}</code>
-          </div>
-          <div>
-            Access Code: <code className="px-1.5 py-0.5 bg-white rounded border font-mono font-bold">{issuedCred.accessCode}</code>
-          </div>
-        </div>
-      )}
-
+      <h1 className="font-heading text-xl font-bold">Student Management</h1>
       <div className="card-premium overflow-x-auto">
         <table className="w-full text-xs text-left">
           <thead className="bg-[#FAF8F5] border-b">
             <tr>
-              <th className="p-3">Student ID & Name</th>
+              <th className="p-3">Student</th>
               <th className="p-3">Academic Info</th>
               <th className="p-3">Tests / Avg</th>
               <th className="p-3">Status</th>
@@ -328,8 +238,8 @@ const AdminStudentsView: React.FC = () => {
               return (
                 <tr key={s.studentId} className="border-b last:border-0">
                   <td className="p-3">
-                    <div className="font-semibold">{s.fullName || 'Student'}</div>
-                    <div className="text-[#18243D]/60 font-mono">{s.studentId}</div>
+                    <div className="font-semibold">{s.fullName || 'Configurable Aspirant'}</div>
+                    <div className="text-[#18243D]/60">{s.email}</div>
                   </td>
                   <td className="p-3">
                     {s.college || s.university || s.pgDegree
@@ -345,23 +255,31 @@ const AdminStudentsView: React.FC = () => {
                         s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                       }`}
                     >
-                      {s.isActive ? 'Active' : 'Disabled'}
+                      {s.approvalStatus}
                     </span>
                   </td>
                   <td className="p-3 flex flex-wrap gap-1.5">
+                    {s.approvalStatus === 'pending' && (
+                      <>
+                        <button
+                          onClick={() => approveStudent(s.studentId)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => rejectStudent(s.studentId)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
                     <button
-                      type="button"
-                      onClick={() => void handleResetCode(s.studentId)}
-                      className="px-2.5 py-1 rounded-lg bg-[#18243D] text-white"
-                    >
-                      Reset Code
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => toggleStudentActive(s.studentId)}
                       className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] text-[#18243D]"
                     >
-                      {s.isActive ? 'Disable' : 'Reactivate'}
+                      {s.isActive ? 'Suspend' : 'Reactivate'}
                     </button>
                   </td>
                 </tr>
