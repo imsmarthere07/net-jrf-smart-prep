@@ -185,27 +185,61 @@ export interface StudentResponseRecord {
 export type ProctoringEventType =
   | 'visibility_hidden'
   | 'tab_switch'
+  | 'browser_background'
   | 'window_blur'
   | 'window_focus'
+  | 'fullscreen_enter'
   | 'fullscreen_exit'
   | 'camera_lost'
+  | 'camera_permission_denied'
   | 'no_face'
   | 'face_left_frame'
+  | 'face_repeatedly_missing'
   | 'multiple_faces'
+  | 'head_pose_change'
+  | 'possible_phone_detected'
   | 'audio_activity'
   | 'mic_unavailable'
   | 'network_offline'
-  | 'network_restored';
+  | 'network_restored'
+  | 'page_reload'
+  | 'page_navigation'
+  | 'page_restored'
+  | 'duplicate_session_detected';
 
 export type RiskLevel = 'Normal' | 'Needs Review' | 'High Suspicion';
 
+export type AdminInterpretationCategory =
+  | 'No unusual activity recorded.'
+  | 'Some unusual activity recorded.'
+  | 'Repeated unusual activity — manual review suggested.';
+
 export interface ProctoringEvent {
   id: string;
+  clientEventId?: string;
   attemptId: string;
   studentId: string;
+  examId?: string;
+  currentQuestionId?: string | null;
+  questionNumber?: number | null;
   eventType: ProctoringEventType;
+  eventTimestamp?: string;
+  endedAt?: string | null;
+  durationSeconds?: number | null;
+  warningShown?: boolean;
+  warningCount?: number;
+  detectionConfidence?: number | null;
+  eventMetadata?: Record<string, unknown>;
   details?: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface ProctoringWarningEntry {
+  id: string;
+  eventType: ProctoringEventType;
+  message: string;
+  questionNumber?: number | null;
+  timestamp: string;
 }
 
 export interface ExamAttemptRecord {

@@ -24,14 +24,19 @@ import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import {
   attachBrowserActivityListeners,
   computeRiskLevel,
+  createProctoringEvent,
   PROCTORING_CONSENT_TEXT_EN,
   PROCTORING_LIMITATIONS_TEXT_HI,
+  ProctoringEventBatcher,
+  QuestionSnapshot,
   startOnDeviceAudioMonitor,
   startOnDeviceFaceMonitor,
 } from '../../lib/proctoring';
+import { syncProctoringEventsToDB } from '../../lib/supabaseService';
 import {
   ExamAttemptRecord,
   ProctoringEvent,
+  ProctoringWarningEntry,
   QuestionStatus,
   QuestionTimeLog,
   StudentResponseRecord,
@@ -67,10 +72,26 @@ export const ExamRunnerPage: React.FC = () => {
   const [showPalette, setShowPalette] = useState(false);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  const [warningHistory, setWarningHistory] = useState<ProctoringWarningEntry[]>([]);
+  const [showWarningHistory, setShowWarningHistory] = useState(false);
   const submittedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const batcherRef = useRef<ProctoringEventBatcher | null>(null);
+  const questionSnapshotRef = useRef<QuestionSnapshot>({
+    examId: exam.id,
+    questionId: null,
+    questionNumber: null,
+  });
 
   const currentQuestion = examQuestions[currentIndex];
+
+  useEffect(() => {
+    questionSnapshotRef.current = {
+      examId: exam.id,
+      questionId: currentQuestion?.id ?? null,
+      questionNumber: currentQuestion?.questionNumber ?? null,
+    };
+  }, [exam.id, currentQuestion?.id, currentQuestion?.questionNumber]);
 
   // Initialize or resume attempt after consent
   const handleStartExam = () => {
@@ -81,7 +102,23 @@ export const ExamRunnerPage: React.FC = () => {
         0,
         Math.floor((new Date(existing.serverDeadlineAt).getTime() - Date.now()) / 1000)
       );
-      setAttempt(existing);
+      const reloadEvt = createProctoringEvent(
+        existing.id,
+        user.studentId,
+        'page_reload',
+        { resumedAt: new Date().toISOString() },
+        {
+          examId: exam.id,
+          currentQuestionId: examQuestions[0]?.id ?? null,
+          questionNumber: examQuestions[0]?.questionNumber ?? null,
+        }
+      );
+      const resumed: ExamAttemptRecord = {
+        ...existing,
+        proctoringEvents: [...existing.proctoringEvents, reloadEvt],
+      };
+      saveActiveAttemptLocally(resumed);
+      setAttempt(resumed);
       setSecondsLeft(remaining);
       setConsented(true);
       return;
@@ -145,6 +182,10 @@ export const ExamRunnerPage: React.FC = () => {
         riskLevel: computeRiskLevel(attempt.proctoringEvents),
         adminReviewDecision: 'pending',
       };
+
+      if (batcherRef.current) {
+        await batcherRef.current.flush().catch(() => {});
+      }
 
       if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(finalAttempt.id)) {
         try {
@@ -254,10 +295,18 @@ export const ExamRunnerPage: React.FC = () => {
     return () => window.clearInterval(tick);
   }, [consented, currentQuestion?.id]);
 
-  // Ethical browser & MediaPipe proctoring listeners
+  // Ethical browser & MediaPipe proctoring listeners (question-wise, batched, warning-only)
   useEffect(() => {
     if (!consented || !attempt || !user) return;
+    const isUuidAttempt = /^[0-9a-f-]{36}$/i.test(attempt.id);
+    const batcher = new ProctoringEventBatcher(attempt.id, async (events) => {
+      if (!isUuidAttempt) return true;
+      return syncProctoringEventsToDB(events);
+    });
+    batcherRef.current = batcher;
+
     const onEvent = (evt: ProctoringEvent) => {
+      batcher.enqueue(evt);
       setAttempt((prev) => {
         if (!prev) return prev;
         const updated = {
@@ -268,21 +317,58 @@ export const ExamRunnerPage: React.FC = () => {
         return updated;
       });
     };
-    const onWarning = (msg: string) => {
-      setWarningMsg(msg);
-      window.setTimeout(() => setWarningMsg(null), 6000);
+
+    const onEventUpdated = (updatedEvt: ProctoringEvent) => {
+      batcher.enqueue(updatedEvt);
+      setAttempt((prev) => {
+        if (!prev) return prev;
+        const idx = prev.proctoringEvents.findIndex(
+          (e) => (e.clientEventId || e.id) === (updatedEvt.clientEventId || updatedEvt.id)
+        );
+        const nextEvents =
+          idx >= 0
+            ? prev.proctoringEvents.map((e, i) => (i === idx ? updatedEvt : e))
+            : [...prev.proctoringEvents, updatedEvt];
+        const updated = {
+          ...prev,
+          proctoringEvents: nextEvents,
+        };
+        saveActiveAttemptLocally(updated);
+        return updated;
+      });
     };
+
+    let warningTimer: number | null = null;
+    const onWarning = (msg: string, entry?: ProctoringWarningEntry) => {
+      setWarningMsg(msg);
+      if (entry) {
+        setWarningHistory((prev) => [entry, ...prev].slice(0, 30));
+      }
+      if (warningTimer !== null) window.clearTimeout(warningTimer);
+      warningTimer = window.setTimeout(() => setWarningMsg(null), 6500);
+    };
+
+    const getQuestionSnapshot = () => questionSnapshotRef.current;
 
     const detachBrowser = attachBrowserActivityListeners(attempt.id, user.studentId, {
       onEvent,
+      onEventUpdated,
       onWarning,
+      getQuestionSnapshot,
     });
+
+    const handleOnlineFlush = () => {
+      void batcher.flush();
+    };
+    window.addEventListener('online', handleOnlineFlush);
 
     let stopCamera: (() => void) | null = null;
     if (enableCamera && videoRef.current) {
       startOnDeviceFaceMonitor(videoRef.current, attempt.id, user.studentId, {
         onEvent,
+        onEventUpdated,
         onWarning,
+        getQuestionSnapshot,
       }).then((cleanup) => {
         stopCamera = cleanup;
       });
@@ -292,16 +378,23 @@ export const ExamRunnerPage: React.FC = () => {
     if (enableMic) {
       startOnDeviceAudioMonitor(attempt.id, user.studentId, {
         onEvent,
+        onEventUpdated,
         onWarning,
+        getQuestionSnapshot,
       }).then((cleanup) => {
         stopMic = cleanup;
       });
     }
 
     return () => {
+      if (warningTimer !== null) window.clearTimeout(warningTimer);
+      window.removeEventListener('online', handleOnlineFlush);
       detachBrowser();
       stopCamera?.();
       stopMic?.();
+      void batcher.flush();
+      batcher.dispose();
+      batcherRef.current = null;
     };
   }, [consented, attempt?.id, enableCamera, enableMic, user?.studentId]);
 
@@ -458,6 +551,17 @@ export const ExamRunnerPage: React.FC = () => {
               Offline Safe
             </span>
           )}
+          {warningHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowWarningHistory((v) => !v)}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-200 text-[11px] font-semibold flex items-center gap-1"
+              title="चेतावनी इतिहास देखें"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>चेतावनी ({warningHistory.length})</span>
+            </button>
+          )}
           <div className="px-3 py-1.5 rounded-xl bg-white/10 font-mono text-xs sm:text-sm font-bold flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-[#C7A45A]" />
             <span>{formatDuration(secondsLeft)}</span>
@@ -479,9 +583,52 @@ export const ExamRunnerPage: React.FC = () => {
       </header>
 
       {warningMsg && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-          <span>{warningMsg}</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 mx-auto">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>{warningMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWarningMsg(null)}
+            className="text-[11px] font-semibold text-amber-800 hover:underline shrink-0"
+          >
+            बंद करें
+          </button>
+        </div>
+      )}
+
+      {showWarningHistory && warningHistory.length > 0 && (
+        <div className="bg-white border-b border-amber-200 px-4 py-3 text-xs">
+          <div className="max-w-7xl mx-auto space-y-1.5">
+            <div className="flex items-center justify-between font-semibold text-[#18243D]">
+              <span>चेतावनी इतिहास (केवल सूचना — परीक्षा सामान्य रूप से जारी रहेगी)</span>
+              <button
+                type="button"
+                onClick={() => setShowWarningHistory(false)}
+                className="text-[11px] text-[#0A1F44] hover:underline"
+              >
+                छुपाएँ
+              </button>
+            </div>
+            <div className="max-h-28 overflow-y-auto space-y-1">
+              {warningHistory.map((w) => (
+                <div key={w.id} className="flex items-center justify-between bg-amber-50/60 px-2.5 py-1 rounded-lg">
+                  <span>
+                    {w.questionNumber ? `Q${w.questionNumber}: ` : ''}
+                    {w.message}
+                  </span>
+                  <span className="text-[10px] text-[#18243D]/60 shrink-0 ml-2">
+                    {new Date(w.timestamp).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

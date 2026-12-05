@@ -168,16 +168,43 @@ export async function syncExamAttemptToDB(attempt: ExamAttemptRecord): Promise<v
   }
 }
 
-export async function syncProctoringEventsToDB(events: ProctoringEvent[]): Promise<void> {
-  if (!isSupabaseConfigured || !supabase || events.length === 0) return;
-  const rows = events.map((e) => ({
+export async function syncProctoringEventsToDB(events: ProctoringEvent[]): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase || events.length === 0) return false;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const payload = events.map((e) => ({
+    attempt_id: e.attemptId,
+    exam_id: e.examId && uuidRegex.test(e.examId) ? e.examId : null,
+    current_question_id:
+      e.currentQuestionId && uuidRegex.test(e.currentQuestionId) ? e.currentQuestionId : null,
+    question_number: e.questionNumber ?? null,
+    event_type: e.eventType,
+    event_timestamp: e.eventTimestamp || e.createdAt,
+    ended_at: e.endedAt ?? null,
+    duration_seconds: e.durationSeconds ?? null,
+    warning_shown: Boolean(e.warningShown),
+    warning_count: e.warningCount ?? 0,
+    detection_confidence: e.detectionConfidence ?? null,
+    event_metadata: e.eventMetadata || e.details || {},
+    client_event_id: e.clientEventId || e.id,
+  }));
+
+  const { error: rpcError } = await supabase.rpc('log_proctoring_events_batch', {
+    p_events: payload,
+  });
+
+  if (!rpcError) return true;
+
+  // Fallback for pre-013 environments: insert minimal rows without failing the exam
+  const fallbackRows = events.map((e) => ({
     attempt_id: e.attemptId,
     student_id: e.studentId,
     event_type: e.eventType,
-    details: e.details || {},
-    created_at: e.createdAt,
+    details: e.eventMetadata || e.details || {},
+    created_at: e.eventTimestamp || e.createdAt,
   }));
-  await supabase.from('proctoring_events').insert(rows);
+  const { error: insertErr } = await supabase.from('proctoring_events').insert(fallbackRows);
+  return !insertErr;
 }
 
 export async function getPrivateStudyMaterialUrl(storagePath: string): Promise<string | null> {

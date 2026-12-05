@@ -49,7 +49,7 @@ export const AppShell: React.FC = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/');
   };
 
   return (
@@ -115,13 +115,22 @@ export const AppShell: React.FC = () => {
           <div className="text-xs text-white/70 mb-2 truncate">
             {user?.fullName || 'Aspirant'} • {user?.targetGoal || 'JRF'}
           </div>
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+          {user?.role === 'admin' ? (
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Admin Sign Out</span>
+            </button>
+          ) : (
+            <NavLink
+              to="/"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors"
+            >
+              <span>Back to Home</span>
+            </NavLink>
+          )}
         </div>
       </aside>
 
@@ -179,13 +188,15 @@ export const AppShell: React.FC = () => {
                 <span>Admin Portal</span>
               </NavLink>
             )}
-            <button
-              onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-rose-200 hover:bg-white/10"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Sign Out</span>
-            </button>
+            {user?.role === 'admin' && (
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-rose-200 hover:bg-white/10"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Admin Sign Out</span>
+              </button>
+            )}
           </div>
         )}
 

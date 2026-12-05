@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Award, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Award, CheckCircle2, Clock, ShieldCheck, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { computeUnitBreakdown, formatDuration } from '../../lib/examEngine';
+import { buildStudentProctoringSummary } from '../../lib/proctoring';
 
 export const ExamResultPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId: string }>();
@@ -36,6 +37,10 @@ export const ExamResultPage: React.FC = () => {
 
   const weakUnits = unitBreakdown.filter((u) => u.isWeak);
   const pct = attempt.totalMarks > 0 ? Math.round((attempt.obtainedMarks / attempt.totalMarks) * 1000) / 10 : 0;
+  const proctoringSummary = useMemo(
+    () => buildStudentProctoringSummary(attempt.proctoringEvents || []),
+    [attempt.proctoringEvents]
+  );
 
   return (
     <div className="space-y-6">
@@ -87,6 +92,39 @@ export const ExamResultPage: React.FC = () => {
           <div className="text-xs text-[#18243D]/65">Active Exam Time</div>
         </div>
       </div>
+
+      {/* Student Proctoring Summary (Non-punitive, no internal admin notes) */}
+      <section className="card-premium p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-heading text-sm font-bold flex items-center gap-2 text-[#0A1F44]">
+            <ShieldCheck className="w-4 h-4 text-[#00AEEF]" />
+            <span>Proctoring &amp; Session Summary (निगरानी सारांश)</span>
+          </h2>
+          <span className="text-[11px] text-[#18243D]/65">
+            केवल सूचना — कोई अंक नहीं काटा गया
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10">
+            <div className="text-[#18243D]/65">Warnings Shown</div>
+            <div className="font-heading text-lg font-bold">{proctoringSummary.warningCount}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10">
+            <div className="text-[#18243D]/65">Tab / Window Interruptions</div>
+            <div className="font-heading text-lg font-bold">{proctoringSummary.tabAndWindowInterruptions}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10">
+            <div className="text-[#18243D]/65">Fullscreen Exits</div>
+            <div className="font-heading text-lg font-bold">{proctoringSummary.fullscreenExits}</div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10">
+            <div className="text-[#18243D]/65">Background Duration</div>
+            <div className="font-heading text-lg font-bold">
+              {formatDuration(proctoringSummary.backgroundDurationSeconds)}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Weak Topics & Recommendations */}
       {weakUnits.length > 0 && (

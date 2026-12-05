@@ -1,48 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, RefreshCw, ShieldAlert, ShieldCheck, User } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, RefreshCw, ShieldAlert, ShieldCheck, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const LoginPage: React.FC = () => {
-  const { loginWithUsername, registerWithUsername } = useApp();
+  const { continueWithName } = useApp();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [fullName, setFullName] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [studentName, setStudentName] = useState('');
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setInfo('');
-
-    if (mode === 'signup') {
-      if (password !== confirmPassword) {
-        setError('Passwords do not match.');
-        return;
-      }
-      setLoading(true);
-      const res = await registerWithUsername({ fullName, username, password, acceptedPolicies });
-      setLoading(false);
-      if (!res.ok) {
-        setError(res.message);
-        return;
-      }
-      navigate('/app');
-      return;
-    }
-
     setLoading(true);
-    const res = await loginWithUsername(username, password);
+    const res = await continueWithName(studentName);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error || 'Invalid username or password.');
+      setError(res.error || 'Could not continue. Please try again.');
       return;
     }
     navigate('/app');
@@ -57,168 +32,45 @@ export const LoginPage: React.FC = () => {
         </Link>
 
         <div className="card-premium p-6 sm:p-8 space-y-5">
-          <div className="text-center space-y-1.5">
+          <div className="text-center space-y-2">
             <div className="w-12 h-12 mx-auto rounded-2xl bg-[#18243D] text-[#C7A45A] flex items-center justify-center font-heading font-bold text-lg">
               NJ
             </div>
-            <h1 className="font-heading text-xl font-bold text-[#18243D]">
-              {mode === 'signin' ? 'Student Sign In' : 'Create Student Account'}
-            </h1>
-            <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy • Username &amp; Password</p>
-          </div>
-
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('signin');
-                setError('');
-                setInfo('');
-              }}
-              className={`py-2 rounded-lg transition-colors ${
-                mode === 'signin' ? 'bg-[#18243D] text-white' : 'text-[#18243D]/70'
-              }`}
-            >
-              Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('signup');
-                setError('');
-                setInfo('');
-              }}
-              className={`py-2 rounded-lg transition-colors ${
-                mode === 'signup' ? 'bg-[#18243D] text-white' : 'text-[#18243D]/70'
-              }`}
-            >
-              First-Time Signup
-            </button>
+            <h1 className="font-heading text-xl font-bold text-[#18243D]">Student Sign In</h1>
           </div>
 
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>
           )}
-          {info && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{info}</div>
-          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'signup' && (
-              <div>
-                <label className="block text-xs font-medium mb-1.5">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    required
-                    autoComplete="name"
-                    placeholder="Enter your full name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
-                  />
-                </div>
-              </div>
-            )}
-
             <div>
-              <label className="block text-xs font-medium mb-1.5">Username</label>
+              <label htmlFor="student-name-input" className="block text-xs font-medium mb-1.5">
+                Student Name
+              </label>
               <div className="relative">
                 <User className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
                 <input
+                  id="student-name-input"
                   type="text"
                   required
-                  autoComplete="username"
-                  placeholder="Enter your unique username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="name"
+                  placeholder="Enter your full name"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
                 />
               </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1.5">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={mode === 'signup' ? 8 : 1}
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'signup' ? 'Create password (min 8 characters)' : 'Enter your password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-2.5 text-[#18243D]/50 hover:text-[#18243D]"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {mode === 'signup' && (
-              <>
-                <div>
-                  <label className="block text-xs font-medium mb-1.5">Confirm Password</label>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    placeholder="Re-enter your password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
-                  />
-                </div>
-                <label className="flex items-start gap-2 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acceptedPolicies}
-                    onChange={(e) => setAcceptedPolicies(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    I accept the{' '}
-                    <Link to="/privacy" className="text-[#0A1F44] underline font-semibold">
-                      Privacy Policy
-                    </Link>{' '}
-                    and{' '}
-                    <Link to="/terms" className="text-[#0A1F44] underline font-semibold">
-                      Terms & Conditions
-                    </Link>
-                    .
-                  </span>
-                </label>
-              </>
-            )}
 
             <button
               type="submit"
               disabled={loading}
               className="w-full py-2.5 rounded-xl bg-[#18243D] hover:bg-[#0A1F44] text-white font-semibold text-sm transition-colors disabled:opacity-60"
             >
-              {loading
-                ? 'Please wait...'
-                : mode === 'signin'
-                ? 'Login'
-                : 'Create Student Account'}
+              {loading ? 'Please wait...' : 'Continue'}
             </button>
           </form>
-
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-[#18243D]/10">
-            <span className="text-[#18243D]/60">Forgot password? Contact Academy Admin</span>
-            <Link to="/admin/login" className="text-[#18243D]/60 hover:text-[#18243D] underline">
-              Owner Admin Login →
-            </Link>
-          </div>
         </div>
       </div>
     </div>

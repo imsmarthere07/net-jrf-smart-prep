@@ -20,8 +20,8 @@ import {
   Youtube,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { computeUnitBreakdown, formatDuration } from '../../lib/examEngine';
-import { computeRiskLevel, summarizeProctoringEvents } from '../../lib/proctoring';
+import { ProctoringIntegrityReport } from '../../components/admin/ProctoringIntegrityReport';
+import { computeUnitBreakdown } from '../../lib/examEngine';
 import {
   draftToExamQuestion,
   ExtractedDraftQuestion,
@@ -1483,78 +1483,23 @@ const AdminMonitoringView: React.FC = () => {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-heading text-xl font-bold">Admin Proctoring & Integrity Report</h1>
+        <h1 className="font-heading text-xl font-bold">Admin Proctoring &amp; Integrity Report</h1>
         <p className="text-xs text-[#18243D]/70">
-          Risk indicators (Normal, Needs Review, High Suspicion) are review priorities only—not automated findings of guilt.
+          Interpretation categories and risk indicators are review priorities only—never automated findings of guilt.
         </p>
       </div>
       {attempts.length === 0 ? (
         <div className="card-premium p-6 text-xs text-[#18243D]/60">कोई परीक्षा प्रयास या निगरानी घटना दर्ज नहीं है।</div>
       ) : (
         <div className="space-y-4">
-          {attempts.map((a) => {
-            const summary = summarizeProctoringEvents(a.proctoringEvents);
-            const risk = a.riskLevel || computeRiskLevel(a.proctoringEvents);
-            const riskBadge =
-              risk === 'High Suspicion'
-                ? 'bg-rose-100 text-rose-800 border-rose-300'
-                : risk === 'Needs Review'
-                ? 'bg-amber-100 text-amber-800 border-amber-300'
-                : 'bg-emerald-50 text-emerald-800 border-emerald-200';
-
-            return (
-              <div key={a.id} className="card-premium p-5 space-y-3 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#18243D]/10 pb-3">
-                  <div className="space-y-0.5">
-                    <div className="font-heading font-bold text-sm">{a.examTitle}</div>
-                    <div className="text-[#18243D]/65">
-                      Student ID: <code>{a.studentId}</code> • Attempt ID: <code>{a.id}</code>
-                    </div>
-                    <div className="text-[#18243D]/65">
-                      Start: {new Date(a.startedAt).toLocaleString()} • Submitted: {a.submittedAt ? new Date(a.submittedAt).toLocaleString() : 'In Progress'} • Duration: {formatDuration(a.activeTimeSeconds)}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-3 py-1 rounded-full border font-semibold ${riskBadge}`}>
-                      Risk: {risk}
-                    </span>
-                    <select
-                      value={a.adminReviewDecision || 'pending'}
-                      onChange={(e) =>
-                        updateAttemptReviewDecision(a.id, e.target.value as 'pending' | 'cleared' | 'flagged')
-                      }
-                      className="px-2.5 py-1 rounded-lg border font-semibold bg-white"
-                    >
-                      <option value="pending">Review: Pending</option>
-                      <option value="cleared">Decision: Cleared</option>
-                      <option value="flagged">Decision: Flagged</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Tab Switch: <strong>{summary.tabSwitches}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Inactivity: <strong>{summary.inactivityEvents}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Fullscreen Exit: <strong>{summary.fullscreenExits}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Camera Lost: <strong>{summary.cameraInterruptions}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Face Signals: <strong>{summary.faceEvents}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Audio Signals: <strong>{summary.audioEvents}</strong></div>
-                  <div className="p-2 rounded-lg bg-[#FAF8F5]">Network: <strong>{summary.networkEvents}</strong></div>
-                </div>
-
-                {a.proctoringEvents.length > 0 && (
-                  <div className="max-h-36 overflow-y-auto space-y-1 pt-1">
-                    {a.proctoringEvents.map((ev) => (
-                      <div key={ev.id} className="flex justify-between text-[11px] px-2 py-1 rounded bg-[#FAF8F5]">
-                        <span className="font-medium">{ev.eventType}</span>
-                        <span className="text-[#18243D]/60">{new Date(ev.createdAt).toLocaleTimeString()}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {attempts.map((a) => (
+            <ProctoringIntegrityReport
+              key={a.id}
+              attempt={a}
+              onUpdateDecision={updateAttemptReviewDecision}
+              defaultExpanded={a.proctoringEvents.length > 0}
+            />
+          ))}
         </div>
       )}
     </div>
@@ -1617,22 +1562,27 @@ const AdminAuditLogsView: React.FC = () => {
 };
 
 const AdminResultsView: React.FC = () => {
-  const { attempts } = useApp();
+  const { attempts, updateAttemptReviewDecision } = useApp();
   return (
     <div className="space-y-4">
-      <h1 className="font-heading text-xl font-bold">Student Results & Analytics</h1>
+      <div>
+        <h1 className="font-heading text-xl font-bold">Student Results &amp; Exam Integrity Analytics</h1>
+        <p className="text-xs text-[#18243D]/70">
+          Academic scores alongside question-wise proctoring telemetry and human review controls.
+        </p>
+      </div>
       {attempts.length === 0 ? (
         <div className="card-premium p-6 text-xs text-[#18243D]/60">अभी तक कोई परीक्षा परिणाम उपलब्ध नहीं है।</div>
       ) : (
-        attempts.map((a) => (
-          <div key={a.id} className="card-premium p-4 text-xs flex justify-between">
-            <div>
-              <div className="font-semibold">{a.examTitle}</div>
-              <div className="text-[#18243D]/60">Student: {a.studentId} • Accuracy: {a.accuracyPct}%</div>
-            </div>
-            <div className="font-bold text-sm">{a.obtainedMarks}/{a.totalMarks}</div>
-          </div>
-        ))
+        <div className="space-y-4">
+          {attempts.map((a) => (
+            <ProctoringIntegrityReport
+              key={a.id}
+              attempt={a}
+              onUpdateDecision={updateAttemptReviewDecision}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

@@ -182,7 +182,7 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
   it('renders the public LandingPage with branding and login CTA', () => {
     render(React.createElement(App));
     expect(screen.getAllByText(/NET\/JRF SMART ACADEMY/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Student Login/i)).toBeInTheDocument();
+    expect(screen.getByText(/Start Studying/i)).toBeInTheDocument();
   });
 
   it('provides all 18 Political Science video categories and validates YouTube IDs', () => {

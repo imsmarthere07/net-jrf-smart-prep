@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom';
 import rlsSql from '../../supabase/migrations/002_rls_policies.sql?raw';
 import usernameAuthSql from '../../supabase/migrations/011_username_auth_and_audit.sql?raw';
 import hardeningSql from '../../supabase/migrations/012_atomic_rate_limit_and_idempotent_submit.sql?raw';
+import nameOnlySql from '../../supabase/migrations/014_student_name_only_identities.sql?raw';
 import usernameEdgeFn from '../../supabase/functions/student-username-auth/index.ts?raw';
 import examRunnerSrc from '../pages/student/ExamRunnerPage.tsx?raw';
 import { describe, expect, it } from 'vitest';
@@ -15,30 +16,20 @@ import {
   PRODUCTION_SITE_URL,
 } from '../lib/authCallback';
 import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } from '../lib/proctoring';
-import { parseAnswerKeyText, validateUsernameFormat } from '../lib/studentNameAuth';
+import { mapStudentAuthError, parseAnswerKeyText, validateUsernameFormat } from '../lib/studentNameAuth';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
-import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
+import { AdminLoginPage } from '../pages/public/AuthPages';
 import { LandingPage } from '../pages/public/LandingPage';
 
 describe('Security, Authentication & Proctoring Verification', () => {
-  it('LoginPage renders blank Username and Password inputs without Gmail input', () => {
-    render(
-      React.createElement(
-        AppProvider,
-        null,
-        React.createElement(HashRouter, null, React.createElement(LoginPage))
-      )
-    );
-    const userInput = screen.getByPlaceholderText(/Enter your unique username/i) as HTMLInputElement;
-    const passInput = screen.getByPlaceholderText(/Enter your password/i) as HTMLInputElement;
-    expect(userInput.value).toBe('');
-    expect(passInput.value).toBe('');
-    expect(screen.queryByPlaceholderText(/Gmail/i)).toBeNull();
-    expect(screen.getAllByRole('button', { name: /^Login$/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('button', { name: /First-Time Signup/i })).toBeInTheDocument();
+  it('LandingPage opens Student Portal directly without Student Login/Register and links Owner Admin Login to #/admin/login', () => {
+    render(React.createElement(HashRouter, null, React.createElement(LandingPage)));
     const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
+    expect(screen.getByRole('link', { name: /Start Studying/i })).toHaveAttribute('href', '#/app');
+    expect(screen.queryByRole('link', { name: /Student Login/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Register$/i })).toBeNull();
   });
 
   it('validates student usernames, parses answer keys, and enforces RLS in 011_username_auth_and_audit.sql', () => {
@@ -54,12 +45,12 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(keyMap).toEqual({ 1: 'A', 2: 'C', 3: 'B', 4: 'D' });
   });
 
-  it('LandingPage exposes Student Login, Register, and Owner Admin Login link to #/admin/login', () => {
+  it('LandingPage exposes Start Preparation CTA to #/app and Owner Admin Login link to #/admin/login', () => {
     render(React.createElement(HashRouter, null, React.createElement(LandingPage)));
     const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
-    expect(screen.getByRole('link', { name: /Student Login/i })).toHaveAttribute('href', '#/login');
-    expect(screen.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '#/register');
+    expect(screen.getByRole('link', { name: /Start Preparation/i })).toHaveAttribute('href', '#/app');
+    expect(screen.getByRole('link', { name: /Attempt Test 1/i })).toHaveAttribute('href', '#/app/tests');
   });
 
   it('002_rls_policies.sql enforces server-side exam start, timing, audit, and anti-tampering rules', () => {
@@ -201,5 +192,28 @@ describe('Security, Authentication & Proctoring Verification', () => {
 
     expect(examRunnerSrc).toContain('if (!attempt || submittedRef.current) return;');
     expect(examRunnerSrc).toContain("supabase.rpc('submit_exam_attempt'");
+  });
+
+  it('differentiates network, undeployed Edge Function, invalid credentials, missing migration, rate limit, and server config errors', () => {
+    expect(mapStudentAuthError({ isOffline: true })).toMatch(/Network unavailable/i);
+    expect(mapStudentAuthError({ status: 404, data: { ok: false, code: 'NOT_FOUND' } })).toMatch(/not deployed/i);
+    expect(mapStudentAuthError({ networkError: new TypeError('Failed to fetch'), isOffline: false })).toMatch(/unreachable or not deployed/i);
+    expect(mapStudentAuthError({ status: 401, data: { ok: false, errorCode: 'INVALID_CREDENTIALS', error: 'Invalid username or password.' } })).toBe('Invalid username or password.');
+    expect(mapStudentAuthError({ status: 500, data: { ok: false, errorCode: 'DB_MIGRATION_MISSING' } })).toMatch(/missing required migrations/i);
+    expect(mapStudentAuthError({ status: 429, data: { ok: false, errorCode: 'RATE_LIMIT_EXCEEDED' } })).toMatch(/Too many failed login attempts/i);
+    expect(mapStudentAuthError({ status: 500, data: { ok: false, errorCode: 'SERVER_CONFIG_ERROR' } })).toMatch(/configuration error/i);
+  });
+
+  it('enforces isolated device-bound identity for name-only auth without merging duplicate names or exposing internal secrets', () => {
+    expect(nameOnlySql).toContain('CREATE TABLE IF NOT EXISTS public.student_device_identities');
+    expect(nameOnlySql).toContain('token_hash TEXT NOT NULL UNIQUE');
+    expect(nameOnlySql).toContain('ALTER TABLE public.student_device_identities ENABLE ROW LEVEL SECURITY');
+    expect(usernameEdgeFn).toContain("if (action === 'name_continue')");
+    expect(usernameEdgeFn).toContain('sha256Hex');
+    expect(usernameEdgeFn).toContain("eq('role', 'admin')");
+    expect(usernameEdgeFn).toContain('Use Owner Admin Login for administrator access.');
+    expect(usernameEdgeFn).toContain('STUDENT_NAME_CONTINUE_SIGNUP');
+    expect(usernameEdgeFn).toContain('name_signup:');
+    expect(usernameEdgeFn).toContain('This student account has been deactivated.');
   });
 });

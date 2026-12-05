@@ -9,6 +9,7 @@ import {
 } from '../lib/authCallback';
 import {
   adminResetStudentPasswordApi,
+  continueStudentByName,
   loginStudentByUsername,
   registerStudentByUsername,
 } from '../lib/studentNameAuth';
@@ -81,6 +82,7 @@ interface AppContextValue {
   approveStudent: (studentId: string) => void;
   rejectStudent: (studentId: string) => void;
   login: (email: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string; unverifiedEmail?: string }>;
+  continueWithName: (fullName: string) => Promise<{ ok: boolean; error?: string }>;
   loginWithUsername: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   registerWithUsername: (params: { fullName: string; username: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
   resetStudentPasswordByAdmin: (studentId: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
@@ -186,8 +188,19 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+function createLocalStudentProfile(): StudentAcademicProfile {
+  const saved = readJson<Partial<StudentAcademicProfile> | null>(STORAGE_KEYS.PROFILE, null);
+  return sanitizeUnauthorizedDefaults({
+    ...DEFAULT_STUDENT_PROFILE,
+    ...(saved || {}),
+    studentId: saved?.studentId || 'local-student',
+    fullName: saved?.fullName || 'NET/JRF Aspirant',
+    role: 'student',
+  });
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<StudentAcademicProfile | null>(null);
+  const [user, setUser] = useState<StudentAcademicProfile | null>(() => createLocalStudentProfile());
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(isSupabaseConfigured && supabase));
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -274,7 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (sessionUser) {
         void hydrateUser(sessionUser.id, sessionUser.email || '');
       } else if (mounted) {
-        setUser(null);
+        setUser(createLocalStudentProfile());
         setAuthLoading(false);
       }
     });
@@ -286,7 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (session?.user) {
         void hydrateUser(session.user.id, session.user.email || '');
       } else if (mounted) {
-        setUser(null);
+        setUser(createLocalStudentProfile());
         setAuthLoading(false);
       }
     });
@@ -649,6 +662,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, message: 'Password updated successfully! You can now sign in with your new password.' };
   };
 
+  const continueWithName = async (fullName: string): Promise<{ ok: boolean; error?: string }> => {
+    return continueStudentByName(fullName);
+  };
+
   const loginWithUsername = async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
     return loginStudentByUsername({ username, password });
   };
@@ -712,7 +729,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
-    setUser(null);
+    setUser(createLocalStudentProfile());
     setIsRecoveryMode(false);
   };
 
@@ -1064,6 +1081,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveStudent,
         rejectStudent,
         login,
+        continueWithName,
         loginWithUsername,
         registerWithUsername,
         resetStudentPasswordByAdmin,
