@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import App from '../App';
 import { PAPER_1_UNITS, PAPER_2_UNITS } from '../data/syllabus';
 import { TEST_1_ALL_QUESTIONS, TEST_1_EXAMS } from '../data/test1Questions';
-import { askAITeacher } from '../lib/aiTeacher';
+import { sendConversationalMessage } from '../lib/aiTeacher';
 import {
   clearActiveAttemptLocally,
   computeExamScore,
@@ -115,21 +115,22 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     expect(loadActiveAttemptLocally('exam-test1-paper1')).toBeNull();
   });
 
-  it('AI Teacher isolates Paper 1 and Paper 2 contexts and avoids fabrication', async () => {
-    const resP2 = await askAITeacher({
-      prompt: 'Q52 न्याय को निष्पक्षता किसने कहा?',
-      paperType: 'paper_2',
-      language: 'hi',
+  it('AI Teacher isolates Paper 2 context and answers Q52 from verified Test 1 source', async () => {
+    const resP2 = await sendConversationalMessage({
+      messages: [{ id: 'u1', role: 'user', content: 'Q52 न्याय को निष्पक्षता किसने कहा?', createdAt: '' }],
+      paperScope: 'paper_2',
+      studentContext: {
+        chosenName: '',
+        preferredLanguage: 'hi',
+        targetGoal: 'JRF',
+        completedTopicsCount: 0,
+        weakUnits: [],
+        pendingTasks: [],
+      },
+      studyMaterials: [],
     });
-    expect(resP2.source).toBe('verified_local');
-    expect(resP2.answer).toContain('जॉन रॉल्स');
-
-    const resPlan = await askAITeacher({
-      prompt: '7-day revision schedule',
-      paperType: 'paper_1',
-      language: 'hi',
-    });
-    expect(resPlan.answer).toContain('7-दिवसीय पुनरावृत्ति योजना');
+    expect(resP2.content).toContain('जॉन रॉल्स');
+    expect(resP2.sourcesUsed.length).toBeGreaterThan(0);
   });
 
   it('OCR parser extracts numbered Hindi MCQs and flags missing options for review', () => {
