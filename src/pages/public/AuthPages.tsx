@@ -80,7 +80,7 @@ export const LoginPage: React.FC = () => {
                 mode === 'signin' ? 'bg-[#18243D] text-white' : 'text-[#18243D]/70'
               }`}
             >
-              Returning Student
+              Login
             </button>
             <button
               type="button"
