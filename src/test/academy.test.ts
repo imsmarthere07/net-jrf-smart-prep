@@ -16,6 +16,7 @@ import {
 import { parseQuestionsFromText } from '../lib/ocrPipeline';
 import { createProctoringEvent } from '../lib/proctoring';
 import { extractYouTubeVideoId, INITIAL_VIDEO_RESOURCES, YOUTUBE_CATEGORIES } from '../lib/youtube';
+import { DEFAULT_STUDENT_PROFILE } from '../context/AppContext';
 import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { ExamAttemptRecord, QuestionTimeLog, StudentResponseRecord } from '../types';
 
@@ -158,6 +159,18 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     expect(extractYouTubeVideoId('bad')).toBeNull();
     expect(INITIAL_VIDEO_RESOURCES.every((v) => v.videoId.length === 11 && v.isPublished)).toBe(true);
     expect(INITIAL_MOTIVATIONS.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('contains zero pre-filled personal academic identity in DEFAULT_STUDENT_PROFILE', () => {
+    expect(DEFAULT_STUDENT_PROFILE.fullName).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.college).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.university).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.graduationDegree).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.graduationYear).toBeNull();
+    expect(DEFAULT_STUDENT_PROFILE.graduationPercentage).toBeNull();
+    expect(DEFAULT_STUDENT_PROFILE.pgDegree).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.pgSession).toBe('');
+    expect(DEFAULT_STUDENT_PROFILE.subject).toBe('Political Science');
   });
 
   it('renders the public LandingPage with branding and login CTA', () => {

@@ -240,7 +240,9 @@ const AdminStudentsView: React.FC = () => {
                     <div className="text-[#18243D]/60">{s.email}</div>
                   </td>
                   <td className="p-3">
-                    {s.college} ({s.university}) • {s.pgDegree}
+                    {s.college || s.university || s.pgDegree
+                      ? [s.college, s.university, s.pgDegree].filter(Boolean).join(' • ')
+                      : 'Not provided'}
                   </td>
                   <td className="p-3">
                     {sAttempts.length} tests {sAttempts.length > 0 ? `• ${avg}%` : ''}

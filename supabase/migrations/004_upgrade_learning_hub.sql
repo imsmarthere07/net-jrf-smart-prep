@@ -3,11 +3,11 @@
 -- MCQ difficulty/language, Test scheduling/archival, YouTube Learning Hub, Daily Motivation,
 -- and Private Storage RLS policies.
 
--- 1. Extend student_profiles with verified Class 12 & Class 10 academic history and reminder preferences
+-- 1. Extend student_profiles with optional Class 12 & Class 10 fields and reminder preferences
 ALTER TABLE public.student_profiles
-  ADD COLUMN IF NOT EXISTS class_12_stream TEXT NOT NULL DEFAULT 'Science',
-  ADD COLUMN IF NOT EXISTS class_12_percentage NUMERIC(5,2) NOT NULL DEFAULT 76.20,
-  ADD COLUMN IF NOT EXISTS class_10_percentage NUMERIC(5,2) NOT NULL DEFAULT 71.20,
+  ADD COLUMN IF NOT EXISTS class_12_stream TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS class_12_percentage NUMERIC(5,2),
+  ADD COLUMN IF NOT EXISTS class_10_percentage NUMERIC(5,2),
   ADD COLUMN IF NOT EXISTS motivational_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS islamic_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS exam_target_date DATE DEFAULT '2026-06-15';

@@ -31,7 +31,7 @@ const STUDENT_NAV = [
   { to: '/app/motivation', label: 'JRF Motivation', icon: Flame },
   { to: '/app/ai-teacher', label: 'AI Teacher', icon: Bot },
   { to: '/app/performance', label: 'My Performance', icon: BarChart3 },
-  { to: '/app/profile', label: 'My Profile', icon: User },
+  { to: '/app/profile', label: 'Preferences & Profile', icon: User },
 ];
 
 const MOBILE_BOTTOM_NAV = [

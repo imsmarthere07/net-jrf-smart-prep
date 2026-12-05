@@ -83,7 +83,9 @@ export const StudentDashboard: React.FC = () => {
               नमस्ते, {user?.fullName ? user.fullName : 'विद्यार्थी (Aspirant)'}
             </h1>
             <p className="text-xs text-[#E9E3F7]/85">
-              {user?.pgDegree} ({user?.pgSession}) • {user?.college}, {user?.university}
+              {user?.pgDegree || user?.college || user?.university
+                ? [user?.pgDegree, user?.college, user?.university].filter(Boolean).join(' • ')
+                : `Subject: ${user?.subject || 'Political Science'} • ${user?.targetExam || 'UGC NET/JRF'}`}
             </p>
           </div>
 

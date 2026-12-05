@@ -58,13 +58,14 @@ export interface StudentAcademicProfile {
   college: string;
   university: string;
   graduationDegree: string;
-  graduationYear: number;
-  graduationPercentage: number;
+  graduationYear: number | null;
+  graduationPercentage: number | null;
   pgDegree: string;
   pgSession: string;
   class12Stream: string;
-  class12Percentage: number;
-  class10Percentage: number;
+  class12Percentage: number | null;
+  class10Percentage: number | null;
+  subject: string;
   targetExam: string;
   targetGoal: 'JRF' | 'NET' | 'Both';
   preferredLanguage: PreferredLanguage;

@@ -28,25 +28,26 @@ import {
   VideoResource,
 } from '../types';
 
-const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
+export const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
   studentId: 'student-001',
   fullName: '',
   email: 'student@netjrf.academy',
-  college: 'M.D.D.M College, Muzaffarpur',
-  university: 'BRABU',
-  graduationDegree: 'B.A. Political Science',
-  graduationYear: 2024,
-  graduationPercentage: 58.4,
-  pgDegree: 'M.A. Political Science',
-  pgSession: '2024–2026',
-  class12Stream: 'Science',
-  class12Percentage: 76.2,
-  class10Percentage: 71.2,
-  targetExam: 'UGC NET + JRF',
+  college: '',
+  university: '',
+  graduationDegree: '',
+  graduationYear: null,
+  graduationPercentage: null,
+  pgDegree: '',
+  pgSession: '',
+  class12Stream: '',
+  class12Percentage: null,
+  class10Percentage: null,
+  subject: 'Political Science',
+  targetExam: 'UGC NET/JRF',
   targetGoal: 'JRF',
   preferredLanguage: 'hi',
   preferredLanguages: ['Hindi', 'English', 'Hinglish'],
-  learningStyle: 'Simple explanations, conceptual clarity, factual accuracy and difficult MCQ practice',
+  learningStyle: 'Conceptual explanations and MCQ practice',
   dailyStudyTargetMinutes: 180,
   motivationalRemindersEnabled: true,
   islamicRemindersEnabled: true,
@@ -139,6 +140,30 @@ const STORAGE_KEYS = {
   EXAM_DATE: 'netjrf_exam_target_date',
 };
 
+function sanitizeUnauthorizedDefaults(profile: StudentAcademicProfile): StudentAcademicProfile {
+  const p = { ...profile };
+  if (p.college === 'M.D.D.M College, Muzaffarpur') p.college = '';
+  if (p.university === 'BRABU') p.university = '';
+  if (p.graduationDegree === 'B.A. Political Science' && p.graduationPercentage === 58.4) {
+    p.graduationDegree = '';
+    p.graduationYear = null;
+    p.graduationPercentage = null;
+  }
+  if (p.pgDegree === 'M.A. Political Science' && p.pgSession === '2024–2026') {
+    p.pgDegree = '';
+    p.pgSession = '';
+  }
+  if (p.class12Stream === 'Science' && p.class12Percentage === 76.2) {
+    p.class12Stream = '';
+    p.class12Percentage = null;
+  }
+  if (p.class10Percentage === 71.2) {
+    p.class10Percentage = null;
+  }
+  if (!p.subject) p.subject = 'Political Science';
+  return p;
+}
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -149,15 +174,16 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<StudentAcademicProfile | null>(() =>
-    readJson<StudentAcademicProfile | null>(STORAGE_KEYS.SESSION_USER, null)
-  );
+  const [user, setUser] = useState<StudentAcademicProfile | null>(() => {
+    const saved = readJson<StudentAcademicProfile | null>(STORAGE_KEYS.SESSION_USER, null);
+    return saved ? sanitizeUnauthorizedDefaults(saved) : null;
+  });
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [registrationMode, setRegistrationModeState] = useState<'invite_only' | 'admin_approval'>(() =>
     readJson(STORAGE_KEYS.REG_MODE, 'invite_only')
   );
   const [managedStudents, setManagedStudents] = useState<StudentAcademicProfile[]>(() =>
-    readJson(STORAGE_KEYS.STUDENTS, [DEFAULT_STUDENT_PROFILE])
+    readJson(STORAGE_KEYS.STUDENTS, [DEFAULT_STUDENT_PROFILE]).map(sanitizeUnauthorizedDefaults)
   );
   const [attempts, setAttempts] = useState<ExamAttemptRecord[]>(() =>
     user ? loadCompletedAttempts(user.studentId) : []
@@ -300,7 +326,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (found && (!found.isActive || found.approvalStatus === 'deactivated')) {
       return { ok: false, error: 'यह खाता निष्क्रिय है। कृपया व्यवस्थापक (Admin) से संपर्क करें।' };
     }
-    const studentProfile = found || readJson<StudentAcademicProfile>(STORAGE_KEYS.PROFILE, DEFAULT_STUDENT_PROFILE);
+    const studentProfile = sanitizeUnauthorizedDefaults(
+      found || readJson<StudentAcademicProfile>(STORAGE_KEYS.PROFILE, DEFAULT_STUDENT_PROFILE)
+    );
     const loggedIn = { ...studentProfile, email };
     setUser(loggedIn);
     localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(loggedIn));
