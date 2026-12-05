@@ -20,6 +20,7 @@ import {
   loadActiveAttemptLocally,
   saveActiveAttemptLocally,
 } from '../../lib/examEngine';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import {
   attachBrowserActivityListeners,
   computeRiskLevel,
@@ -146,6 +147,9 @@ export const ExamRunnerPage: React.FC = () => {
       };
 
       recordAttempt(finalAttempt);
+      if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(finalAttempt.id)) {
+        void supabase.rpc('submit_exam_attempt', { p_attempt_id: finalAttempt.id });
+      }
       clearActiveAttemptLocally(exam.id);
       navigate(`/app/results/${finalAttempt.id}`, { replace: true });
     },

@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { HashRouter } from 'react-router-dom';
 import rlsSql from '../../supabase/migrations/002_rls_policies.sql?raw';
+import usernameAuthSql from '../../supabase/migrations/011_username_auth_and_audit.sql?raw';
 import { describe, expect, it } from 'vitest';
 import { AppProvider } from '../context/AppContext';
 import {
@@ -10,16 +11,15 @@ import {
   parseAuthCallbackParams,
   PRODUCTION_SITE_URL,
 } from '../lib/authCallback';
-import { DEFAULT_STUDENT_PROFILE } from '../context/AppContext';
 import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } from '../lib/proctoring';
-import { loginStudentWithName, parseAnswerKeyText, registerStudentWithName } from '../lib/studentNameAuth';
+import { parseAnswerKeyText, validateUsernameFormat } from '../lib/studentNameAuth';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
 import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
 import { LandingPage } from '../pages/public/LandingPage';
 
 describe('Security, Authentication & Proctoring Verification', () => {
-  it('LoginPage renders blank Student Name and Password inputs without Gmail input', () => {
+  it('LoginPage renders blank Username and Password inputs without Gmail input', () => {
     render(
       React.createElement(
         AppProvider,
@@ -27,9 +27,9 @@ describe('Security, Authentication & Proctoring Verification', () => {
         React.createElement(HashRouter, null, React.createElement(LoginPage))
       )
     );
-    const nameInput = screen.getByPlaceholderText(/Enter your name/i) as HTMLInputElement;
+    const userInput = screen.getByPlaceholderText(/Enter your unique username/i) as HTMLInputElement;
     const passInput = screen.getByPlaceholderText(/Enter your password/i) as HTMLInputElement;
-    expect(nameInput.value).toBe('');
+    expect(userInput.value).toBe('');
     expect(passInput.value).toBe('');
     expect(screen.queryByPlaceholderText(/Gmail/i)).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Login$/i }).length).toBeGreaterThanOrEqual(1);
@@ -38,30 +38,14 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
   });
 
-  it('registers and logs in students by Name + Password and parses answer keys', async () => {
-    const reg = await registerStudentWithName({
-      fullName: 'Aarav Kumar',
-      password: 'studyPassword123',
-      acceptedPolicies: true,
-      baseProfile: DEFAULT_STUDENT_PROFILE,
-    });
-    expect(reg.ok).toBe(true);
-    expect(reg.profile?.role).toBe('student');
+  it('validates student usernames, parses answer keys, and enforces RLS in 011_username_auth_and_audit.sql', () => {
+    expect(validateUsernameFormat('aarav_01')).toBeNull();
+    expect(validateUsernameFormat('ab')).not.toBeNull();
+    expect(validateUsernameFormat('bad user!')).not.toBeNull();
 
-    const bad = await loginStudentWithName({
-      fullName: 'Aarav Kumar',
-      password: 'wrongPassword',
-      baseProfile: DEFAULT_STUDENT_PROFILE,
-    });
-    expect(bad.ok).toBe(false);
-
-    const ok = await loginStudentWithName({
-      fullName: 'Aarav Kumar',
-      password: 'studyPassword123',
-      baseProfile: DEFAULT_STUDENT_PROFILE,
-    });
-    expect(ok.ok).toBe(true);
-    expect(ok.profile?.studentId).toBe(reg.profile?.studentId);
+    expect(usernameAuthSql).toContain('ALTER TABLE public.student_usernames ENABLE ROW LEVEL SECURITY');
+    expect(usernameAuthSql).toContain('ALTER TABLE public.login_rate_limits ENABLE ROW LEVEL SECURITY');
+    expect(usernameAuthSql).toContain('Admins manage student usernames');
 
     const keyMap = parseAnswerKeyText('1:A, 2:C, 3:B, 4:D');
     expect(keyMap).toEqual({ 1: 'A', 2: 'C', 3: 'B', 4: 'D' });

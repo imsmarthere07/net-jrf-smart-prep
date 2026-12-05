@@ -7,7 +7,11 @@ import {
   mapAuthCallbackError,
   parseAuthCallbackParams,
 } from '../lib/authCallback';
-import { loginStudentWithName, registerStudentWithName } from '../lib/studentNameAuth';
+import {
+  adminResetStudentPasswordApi,
+  loginStudentByUsername,
+  registerStudentByUsername,
+} from '../lib/studentNameAuth';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   deleteStudyMaterialFromDB,
@@ -77,8 +81,9 @@ interface AppContextValue {
   approveStudent: (studentId: string) => void;
   rejectStudent: (studentId: string) => void;
   login: (email: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string; unverifiedEmail?: string }>;
-  loginWithName: (fullName: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  registerWithName: (params: { fullName: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
+  loginWithUsername: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerWithUsername: (params: { fullName: string; username: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
+  resetStudentPasswordByAdmin: (studentId: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   register: (params: { fullName?: string; email: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
   resendVerificationEmail: (email: string) => Promise<{ ok: boolean; message: string }>;
   processAuthCallback: () => Promise<{ ok: boolean; title: string; message: string; canResend?: boolean; type?: string | null; emailVerified?: boolean }>;
@@ -644,38 +649,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, message: 'Password updated successfully! You can now sign in with your new password.' };
   };
 
-  const loginWithName = async (fullName: string, password: string): Promise<{ ok: boolean; error?: string }> => {
-    const res = await loginStudentWithName({
-      fullName,
-      password,
-      baseProfile: DEFAULT_STUDENT_PROFILE,
-    });
-    if (!res.ok || !res.profile) {
-      return { ok: false, error: res.error || 'Invalid student name or password.' };
-    }
-    setUser(res.profile);
-    return { ok: true };
+  const loginWithUsername = async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    return loginStudentByUsername({ username, password });
   };
 
-  const registerWithName = async (params: {
+  const registerWithUsername = async (params: {
     fullName: string;
+    username: string;
     password: string;
     acceptedPolicies: boolean;
   }): Promise<{ ok: boolean; message: string }> => {
-    const res = await registerStudentWithName({
-      ...params,
-      baseProfile: DEFAULT_STUDENT_PROFILE,
-    });
-    if (!res.ok || !res.profile) {
-      return { ok: false, message: res.message };
-    }
-    setUser(res.profile);
-    setManagedStudents((prev) => {
-      const next = [res.profile!, ...prev.filter((s) => s.studentId !== res.profile!.studentId)];
-      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(next));
-      return next;
-    });
-    return { ok: true, message: res.message };
+    return registerStudentByUsername(params);
+  };
+
+  const resetStudentPasswordByAdmin = async (
+    studentId: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (user?.role !== 'admin') return { ok: false, error: 'Unauthorized' };
+    return adminResetStudentPasswordApi(studentId, newPassword);
   };
 
   const sendAdminReauthOtp = async (): Promise<{ ok: boolean; message: string }> => {
@@ -686,7 +678,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (error) {
       return { ok: false, message: error.message };
     }
-    return { ok: true, message: 'OTP sent to your admin Gmail! Enter the 6-digit OTP below.' };
+    if (user?.studentId) {
+      void logAuditEvent(user.studentId, 'ADMIN_OTP_REQUESTED', 'auth', user.studentId, {});
+    }
+    return { ok: true, message: 'OTP sent to your owner Gmail! Enter the 6-digit OTP below.' };
   };
 
   const updateAdminPasswordWithOtp = async (otp: string, newPassword: string): Promise<{ ok: boolean; message: string }> => {
@@ -706,7 +701,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (error) {
       return { ok: false, message: error.message };
     }
-    return { ok: true, message: 'Admin password updated securely via Gmail OTP!' };
+    await supabase.auth.signOut({ scope: 'others' });
+    if (user?.studentId) {
+      void logAuditEvent(user.studentId, 'ADMIN_PASSWORD_CHANGED_VIA_OTP', 'auth', user.studentId, {});
+    }
+    return { ok: true, message: 'Admin password updated securely via Gmail OTP! Other sessions revoked.' };
   };
 
   const logout = async () => {
@@ -1065,8 +1064,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveStudent,
         rejectStudent,
         login,
-        loginWithName,
-        registerWithName,
+        loginWithUsername,
+        registerWithUsername,
+        resetStudentPasswordByAdmin,
         register,
         resendVerificationEmail,
         processAuthCallback,

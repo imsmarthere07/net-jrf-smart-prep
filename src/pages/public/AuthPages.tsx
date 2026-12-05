@@ -4,10 +4,11 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, RefreshCw, ShieldAlert, Shi
 import { useApp } from '../../context/AppContext';
 
 export const LoginPage: React.FC = () => {
-  const { loginWithName, registerWithName } = useApp();
+  const { loginWithUsername, registerWithUsername } = useApp();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
@@ -27,7 +28,7 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setLoading(true);
-      const res = await registerWithName({ fullName, password, acceptedPolicies });
+      const res = await registerWithUsername({ fullName, username, password, acceptedPolicies });
       setLoading(false);
       if (!res.ok) {
         setError(res.message);
@@ -38,10 +39,10 @@ export const LoginPage: React.FC = () => {
     }
 
     setLoading(true);
-    const res = await loginWithName(fullName, password);
+    const res = await loginWithUsername(username, password);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error || 'Invalid student name or password.');
+      setError(res.error || 'Invalid username or password.');
       return;
     }
     navigate('/app');
@@ -63,7 +64,7 @@ export const LoginPage: React.FC = () => {
             <h1 className="font-heading text-xl font-bold text-[#18243D]">
               {mode === 'signin' ? 'Student Sign In' : 'Create Student Account'}
             </h1>
-            <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy • Student Name &amp; Password</p>
+            <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy • Username &amp; Password</p>
           </div>
 
           <div className="grid grid-cols-2 p-1 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10 text-xs font-semibold">
@@ -103,17 +104,35 @@ export const LoginPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'signup' && (
+              <div>
+                <label className="block text-xs font-medium mb-1.5">Full Name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    required
+                    autoComplete="name"
+                    placeholder="Enter your full name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-medium mb-1.5">Student Name</label>
+              <label className="block text-xs font-medium mb-1.5">Username</label>
               <div className="relative">
                 <User className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
                 <input
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="Enter your name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Enter your unique username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
                 />
               </div>
@@ -126,9 +145,9 @@ export const LoginPage: React.FC = () => {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={mode === 'signup' ? 6 : 1}
+                  minLength={mode === 'signup' ? 8 : 1}
                   autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'signup' ? 'Create password (min 6 characters)' : 'Enter your password'}
+                  placeholder={mode === 'signup' ? 'Create password (min 8 characters)' : 'Enter your password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
@@ -151,7 +170,7 @@ export const LoginPage: React.FC = () => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
                     autoComplete="new-password"
                     placeholder="Re-enter your password"
                     value={confirmPassword}
@@ -195,7 +214,7 @@ export const LoginPage: React.FC = () => {
           </form>
 
           <div className="flex items-center justify-between text-xs pt-2 border-t border-[#18243D]/10">
-            <span className="text-[#18243D]/60">No Gmail needed for students</span>
+            <span className="text-[#18243D]/60">Forgot password? Contact Academy Admin</span>
             <Link to="/admin/login" className="text-[#18243D]/60 hover:text-[#18243D] underline">
               Owner Admin Login →
             </Link>

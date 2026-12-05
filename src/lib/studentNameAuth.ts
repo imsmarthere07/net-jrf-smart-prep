@@ -1,137 +1,162 @@
-import { StudentAcademicProfile } from '../types';
+import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from './supabase';
 
-const ACCOUNTS_KEY = 'netjrf_local_student_accounts_v1';
+const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,40}$/;
 
-interface StoredStudentAccount {
-  studentId: string;
-  normalizedName: string;
-  displayName: string;
-  salt: string;
-  passwordHash: string;
-  isActive: boolean;
-  createdAt: string;
-}
-
-function normalizeName(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function generateSalt(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export async function hashPasswordWithSalt(password: string, salt: string): Promise<string> {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function readAccounts(): StoredStudentAccount[] {
-  try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY);
-    return raw ? (JSON.parse(raw) as StoredStudentAccount[]) : [];
-  } catch {
-    return [];
+export function validateUsernameFormat(username: string): string | null {
+  const clean = username.trim();
+  if (!USERNAME_REGEX.test(clean)) {
+    return 'Username must be 3–40 characters (letters, numbers, ., _, -).';
   }
+  return null;
 }
 
-function writeAccounts(accounts: StoredStudentAccount[]): void {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-}
-
-export async function registerStudentWithName(params: {
+export async function registerStudentByUsername(params: {
   fullName: string;
+  username: string;
   password: string;
   acceptedPolicies: boolean;
-  baseProfile: StudentAcademicProfile;
-}): Promise<{ ok: boolean; profile?: StudentAcademicProfile; message: string }> {
+}): Promise<{ ok: boolean; userId?: string; message: string }> {
   const cleanName = params.fullName.trim();
+  const cleanUsername = params.username.trim();
   if (cleanName.length < 2) {
     return { ok: false, message: 'Please enter your full name (at least 2 characters).' };
+  }
+  const usernameErr = validateUsernameFormat(cleanUsername);
+  if (usernameErr) {
+    return { ok: false, message: usernameErr };
   }
   if (!params.acceptedPolicies) {
     return { ok: false, message: 'Please accept the Privacy Policy and Terms & Conditions.' };
   }
-  if (params.password.length < 6) {
-    return { ok: false, message: 'Password must be at least 6 characters long.' };
+  if (params.password.length < 8) {
+    return { ok: false, message: 'Password must be at least 8 characters long.' };
   }
-
-  const normalized = normalizeName(cleanName);
-  const accounts = readAccounts();
-  if (accounts.some((a) => a.normalizedName === normalized)) {
+  if (!isSupabaseConfigured || !supabase) {
     return {
       ok: false,
-      message: 'This student name is already registered. Please use the Login tab.',
+      message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
     };
   }
 
-  const salt = generateSalt();
-  const passwordHash = await hashPasswordWithSalt(params.password, salt);
-  const studentId = `stu-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string).trim().replace(/\/+$/, '');
+  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string).trim();
 
-  const newAccount: StoredStudentAccount = {
-    studentId,
-    normalizedName: normalized,
-    displayName: cleanName,
-    salt,
-    passwordHash,
-    isActive: true,
-    createdAt: new Date().toISOString(),
-  };
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/student-username-auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anonKey },
+      body: JSON.stringify({
+        action: 'signup',
+        fullName: cleanName,
+        username: cleanUsername,
+        password: params.password,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok: boolean;
+      error?: string;
+      userId?: string;
+      session?: { access_token: string; refresh_token: string };
+    };
 
-  writeAccounts([newAccount, ...accounts]);
+    if (!data.ok) {
+      return { ok: false, message: data.error || 'Could not create student account.' };
+    }
 
-  const profile: StudentAcademicProfile = {
-    ...params.baseProfile,
-    studentId,
-    fullName: cleanName,
-    email: '',
-    isActive: true,
-    approvalStatus: 'approved',
-    role: 'student',
-  };
+    if (data.session?.access_token && data.session?.refresh_token) {
+      await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+    }
 
-  return { ok: true, profile, message: 'Account created! Signing you in...' };
+    return { ok: true, userId: data.userId, message: 'Account created! Signing you in...' };
+  } catch {
+    return { ok: false, message: 'Unable to reach authentication server. Please try again.' };
+  }
 }
 
-export async function loginStudentWithName(params: {
-  fullName: string;
+export async function loginStudentByUsername(params: {
+  username: string;
   password: string;
-  baseProfile: StudentAcademicProfile;
-}): Promise<{ ok: boolean; profile?: StudentAcademicProfile; error?: string }> {
-  const cleanName = params.fullName.trim();
-  if (!cleanName || !params.password) {
-    return { ok: false, error: 'कृपया अपना नाम और पासवर्ड दर्ज करें (Please enter your name and password).' };
+}): Promise<{ ok: boolean; userId?: string; error?: string }> {
+  const cleanUsername = params.username.trim();
+  if (!cleanUsername || !params.password) {
+    return { ok: false, error: 'Please enter your username and password.' };
+  }
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      ok: false,
+      error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
+    };
   }
 
-  const normalized = normalizeName(cleanName);
-  const accounts = readAccounts();
-  const account = accounts.find((a) => a.normalizedName === normalized);
-  if (!account) {
-    return { ok: false, error: 'Invalid student name or password.' };
-  }
-  if (!account.isActive) {
-    return { ok: false, error: 'This student account is deactivated. Contact the administrator.' };
-  }
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string).trim().replace(/\/+$/, '');
+  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string).trim();
 
-  const hash = await hashPasswordWithSalt(params.password, account.salt);
-  if (hash !== account.passwordHash) {
-    return { ok: false, error: 'Invalid student name or password.' };
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/student-username-auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anonKey },
+      body: JSON.stringify({
+        action: 'login',
+        username: cleanUsername,
+        password: params.password,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok: boolean;
+      error?: string;
+      userId?: string;
+      session?: { access_token: string; refresh_token: string };
+    };
+
+    if (!data.ok || !data.session?.access_token || !data.session?.refresh_token) {
+      return { ok: false, error: data.error || 'Invalid username or password.' };
+    }
+
+    const { error: sessErr } = await supabase.auth.setSession({
+      access_token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+    });
+    if (sessErr) {
+      return { ok: false, error: 'Session initialization failed. Please try again.' };
+    }
+
+    return { ok: true, userId: data.userId };
+  } catch {
+    return { ok: false, error: 'Unable to reach authentication server. Please try again.' };
   }
+}
 
-  const profile: StudentAcademicProfile = {
-    ...params.baseProfile,
-    studentId: account.studentId,
-    fullName: account.displayName,
-    email: '',
-    isActive: true,
-    approvalStatus: 'approved',
-    role: 'student',
-  };
+export async function adminResetStudentPasswordApi(
+  studentId: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
+  }
+  const { data: sessData } = await supabase.auth.getSession();
+  const token = sessData.session?.access_token;
+  if (!token) return { ok: false, error: 'Admin session required.' };
 
-  return { ok: true, profile };
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string).trim().replace(/\/+$/, '');
+  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string).trim();
+
+  const res = await fetch(`${supabaseUrl}/functions/v1/student-username-auth`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: anonKey,
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'admin_reset_student_password',
+      studentId,
+      newPassword,
+    }),
+  });
+  return (await res.json()) as { ok: boolean; error?: string };
 }
 
 export function parseAnswerKeyText(raw: string): Record<number, 'A' | 'B' | 'C' | 'D'> {

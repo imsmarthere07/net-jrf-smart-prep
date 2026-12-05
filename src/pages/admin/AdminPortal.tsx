@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
@@ -13,6 +13,7 @@ import {
   PlusCircle,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
@@ -27,7 +28,8 @@ import {
   extractFromImageFile,
   extractFromPdfFile,
 } from '../../lib/ocrPipeline';
-import { uploadPrivateStudyPdf } from '../../lib/supabaseService';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { getPrivateStudyMaterialUrl, uploadPrivateStudyPdf } from '../../lib/supabaseService';
 import { parseAnswerKeyText } from '../../lib/studentNameAuth';
 import { extractYouTubeVideoId, getYouTubeThumbnail, YOUTUBE_CATEGORIES } from '../../lib/youtube';
 import {
@@ -43,18 +45,19 @@ import {
 
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/notes', label: 'Study Materials / PDF Upload', icon: FileText },
+  { to: '/admin/notes', label: 'Notes Library', icon: FileText },
+  { to: '/admin/pdf-upload', label: 'PDF Upload', icon: Upload },
   { to: '/admin/tests', label: 'Test Management', icon: BookOpen },
+  { to: '/admin/upload', label: 'PDF Question Scanner', icon: PlusCircle },
+  { to: '/admin/answers', label: 'Answer Key Scanner', icon: KeyRound },
   { to: '/admin/questions', label: 'Question Bank', icon: ClipboardList },
-  { to: '/admin/mcq-builder', label: 'MCQ Question Builder', icon: PlusCircle },
-  { to: '/admin/upload', label: 'OCR Paper Import', icon: Upload },
-  { to: '/admin/answers', label: 'Answer Key Mgmt', icon: KeyRound },
-  { to: '/admin/videos', label: 'YouTube Learning Hub', icon: Youtube },
-  { to: '/admin/motivation', label: 'Motivation Videos', icon: Flame },
   { to: '/admin/students', label: 'Student Management', icon: Users },
+  { to: '/admin/results', label: 'Exam Results', icon: BarChart3 },
+  { to: '/admin/videos', label: 'Learning Videos', icon: Youtube },
+  { to: '/admin/motivation', label: 'Motivation Videos', icon: Flame },
+  { to: '/admin/audit-logs', label: 'Security and Audit Logs', icon: ShieldCheck },
   { to: '/admin/monitoring', label: 'Exam Monitoring', icon: Eye },
-  { to: '/admin/results', label: 'Analytics', icon: BarChart3 },
-  { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin/settings', label: 'Admin Account Settings', icon: Settings },
 ];
 
 const MATERIAL_CATEGORIES: MaterialCategory[] = [
@@ -142,6 +145,7 @@ export const AdminPortal: React.FC = () => {
           <Route index element={<AdminExecutiveDashboard />} />
           <Route path="students" element={<AdminStudentsView />} />
           <Route path="notes" element={<AdminContentManagementView />} />
+          <Route path="pdf-upload" element={<AdminContentManagementView />} />
           <Route path="mcq-builder" element={<AdminMcqBuilderView />} />
           <Route path="questions" element={<AdminQuestionBankView />} />
           <Route path="upload" element={<AdminUploadQuestionsView />} />
@@ -150,6 +154,7 @@ export const AdminPortal: React.FC = () => {
           <Route path="videos" element={<AdminYouTubeManagerView />} />
           <Route path="motivation" element={<AdminMotivationManagerView />} />
           <Route path="monitoring" element={<AdminMonitoringView />} />
+          <Route path="audit-logs" element={<AdminAuditLogsView />} />
           <Route path="results" element={<AdminResultsView />} />
           <Route path="settings" element={<AdminSettingsView />} />
         </Routes>
@@ -495,7 +500,36 @@ const AdminContentManagementView: React.FC = () => {
                 {m.fileName ? ` • PDF: ${m.fileName}` : ''}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {m.storagePath && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = await getPrivateStudyMaterialUrl(m.storagePath!);
+                    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border font-semibold"
+                >
+                  Preview PDF
+                </button>
+              )}
+              <label className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border cursor-pointer">
+                Replace PDF
+                <input
+                  type="file"
+                  accept=".pdf"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const newPath = await uploadPrivateStudyPdf(f, m.paperType, m.unitNumber);
+                    updateStudyMaterial(m.id, {
+                      fileName: f.name,
+                      storagePath: newPath || `local-pdf/${f.name}`,
+                    });
+                  }}
+                />
+              </label>
               <button
                 onClick={() => updateStudyMaterial(m.id, { isPublished: !(m.isPublished ?? true) })}
                 className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] text-[#18243D] font-semibold"
@@ -736,14 +770,35 @@ const AdminQuestionBankView: React.FC = () => {
   );
 };
 
+const QUESTION_TYPES: QuestionType[] = [
+  'mcq',
+  'assertion_reason',
+  'statement',
+  'match',
+  'chronological',
+  'comprehension',
+  'numerical',
+  'diagram',
+];
+
 const AdminUploadQuestionsView: React.FC = () => {
   const { addQuestions, addExam } = useApp();
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
+  const [sourceFileName, setSourceFileName] = useState('');
   const [drafts, setDrafts] = useState<ExtractedDraftQuestion[]>([]);
   const [answerKeyRaw, setAnswerKeyRaw] = useState('');
+  const [detectedAnswers, setDetectedAnswers] = useState<Record<number, 'A' | 'B' | 'C' | 'D'>>({});
+  const [flaggedNums, setFlaggedNums] = useState<Record<number, boolean>>({});
+  const [approvedAll, setApprovedAll] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
   const [newTestTitle, setNewTestTitle] = useState('');
+  const [paperMode, setPaperMode] = useState<'paper_1_practice' | 'paper_2_practice' | 'full_combined'>('paper_2_practice');
+  const [marksPerQ, setMarksPerQ] = useState(2);
+  const [negativeMarks, setNegativeMarks] = useState(0);
   const [newTestDuration, setNewTestDuration] = useState(60);
+  const [publishNow, setPublishNow] = useState(true);
   const [savedMsg, setSavedMsg] = useState('');
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -751,6 +806,9 @@ const AdminUploadQuestionsView: React.FC = () => {
     if (!file) return;
     setSavedMsg('');
     setDrafts([]);
+    setApprovedAll(false);
+    setShowPreview(false);
+    setSourceFileName(file.name);
     if (!newTestTitle) {
       setNewTestTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
@@ -772,37 +830,56 @@ const AdminUploadQuestionsView: React.FC = () => {
   const handleAnswerKeyFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    let extracted = '';
     if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       const res = await extractFromPdfFile(file, () => {});
-      const text = res.drafts.map((d) => `${d.questionNumber} ${d.questionTextHi}`).join('\n');
-      setAnswerKeyRaw((prev) => (prev ? `${prev}\n${text}` : text));
+      extracted = res.drafts.map((d) => `${d.questionNumber} ${d.questionTextHi}`).join('\n');
+    } else if (file.type.startsWith('image/')) {
+      const res = await extractFromImageFile(file, () => {});
+      extracted = res.drafts.map((d) => `${d.questionNumber} ${d.questionTextHi}`).join('\n');
     } else {
-      const txt = await file.text();
-      setAnswerKeyRaw((prev) => (prev ? `${prev}\n${txt}` : txt));
+      extracted = await file.text();
     }
+    const merged = answerKeyRaw ? `${answerKeyRaw}\n${extracted}` : extracted;
+    setAnswerKeyRaw(merged);
+    setDetectedAnswers(parseAnswerKeyText(merged));
+  };
+
+  const handleApplyAnswerKey = () => {
+    const map = parseAnswerKeyText(answerKeyRaw);
+    setDetectedAnswers(map);
+    const nextFlags: Record<number, boolean> = {};
+    drafts.forEach((d) => {
+      if (!map[d.questionNumber]) nextFlags[d.questionNumber] = true;
+    });
+    setFlaggedNums(nextFlags);
+  };
+
+  const updateDraft = (qNum: number, patch: Partial<ExtractedDraftQuestion>) => {
+    setDrafts((prev) => prev.map((d) => (d.questionNumber === qNum ? { ...d, ...patch } : d)));
   };
 
   const handleImportDrafts = () => {
     addQuestions(drafts.map(draftToExamQuestion));
-    setSavedMsg(`${drafts.length} OCR-extracted questions added to Review Queue (never auto-published). Verify answer keys in Answer Key Management.`);
+    setSavedMsg(`${drafts.length} OCR-extracted questions added to Review Queue (never auto-published).`);
     setDrafts([]);
   };
 
   const handleCreateTestFromScan = () => {
-    if (drafts.length === 0) return;
-    const keyMap = parseAnswerKeyText(answerKeyRaw);
-    const createdQuestions = drafts.map((d) => {
+    if (drafts.length === 0 || !approvedAll) return;
+    const keyMap = { ...parseAnswerKeyText(answerKeyRaw), ...detectedAnswers };
+    const createdQuestions: ExamQuestion[] = drafts.map((d) => {
       const q = draftToExamQuestion(d);
       const mappedOpt = keyMap[d.questionNumber];
       return {
         ...q,
         correctOption: mappedOpt || q.correctOption || 'A',
+        explanationHi: sourceFileName ? `Source: ${sourceFileName} (Page ${d.sourcePage})` : q.explanationHi,
         isAdminApproved: true,
-        isPublished: true,
+        isPublished: publishNow,
       };
     });
-    const p1Count = createdQuestions.filter((q) => q.paperType === 'paper_1').length;
-    const p2Count = createdQuestions.length - p1Count;
+
     const examId = `scanned-test-${Date.now()}`;
     const title = newTestTitle.trim() || `Scanned Mock Test (${createdQuestions.length} Qs)`;
 
@@ -810,65 +887,57 @@ const AdminUploadQuestionsView: React.FC = () => {
     addExam({
       id: examId,
       title,
-      mode: p1Count > 0 && p2Count > 0 ? 'full_combined' : p1Count > 0 ? 'paper_1_practice' : 'paper_2_practice',
+      mode: paperMode,
       totalQuestions: createdQuestions.length,
-      totalMarks: createdQuestions.length * 2,
-      marksPerQuestion: 2,
-      negativeMarks: 0,
+      totalMarks: createdQuestions.length * marksPerQ,
+      marksPerQuestion: marksPerQ,
+      negativeMarks,
       durationMinutes: Math.max(10, newTestDuration),
-      isPublished: true,
+      isPublished: publishNow,
       proctoringEnabled: true,
       questionStart: 1,
       questionEnd: createdQuestions.length,
       selectedQuestionIds: createdQuestions.map((q) => q.id),
     });
 
-    setSavedMsg(`Created & published "${title}" with ${createdQuestions.length} scanned questions! Students can now attempt it in Mock Tests.`);
+    setSavedMsg(
+      `${publishNow ? 'Published' : 'Saved Draft'} "${title}" (${createdQuestions.length} verified questions, source: ${sourceFileName || 'OCR'}).`
+    );
     setDrafts([]);
     setAnswerKeyRaw('');
+    setDetectedAnswers({});
+    setApprovedAll(false);
+    setShowPreview(false);
     setNewTestTitle('');
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-heading text-xl font-bold">OCR Paper Import &amp; Test Scanner (PDF + Answer Key)</h1>
+        <h1 className="font-heading text-xl font-bold">PDF-to-Test Scanner (9-Step Verified Workflow)</h1>
         <p className="text-xs text-[#18243D]/70">
-          UPLOAD QUESTION PDF + ANSWER KEY → SCAN &amp; MAP → CREATE &amp; PUBLISH NEW TEST
+          1. Question PDF/Image → 2. Answer Key PDF/Image → 3–4. OCR &amp; Match → 5. Verify/Edit → 6. Approve → 7–8. Preview &amp; Config → 9. Publish
         </p>
       </div>
+
       <div className="card-premium p-6 space-y-4 text-xs">
-        <div>
-          <label className="block font-semibold mb-1.5">1. Upload Question Paper (PDF / Image)</label>
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFile} className="block w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold" />
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block font-semibold mb-1">2. New Test Title</label>
-            <input
-              type="text"
-              placeholder="e.g. Political Science Mock Test 2"
-              value={newTestTitle}
-              onChange={(e) => setNewTestTitle(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border"
-            />
+            <label className="block font-semibold mb-1.5">Step 1: Upload Question Paper (PDF / Scanned Images)</label>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFile} className="block w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Duration (Minutes)</label>
-            <input
-              type="number"
-              min={10}
-              max={240}
-              value={newTestDuration}
-              onChange={(e) => setNewTestDuration(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-xl border"
-            />
+            <label className="block font-semibold mb-1.5">Step 2: Upload Answer Key (PDF / Image / TXT)</label>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,.csv" onChange={handleAnswerKeyFile} className="block w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-[#E9E3F7] file:text-[#18243D] file:font-semibold" />
           </div>
         </div>
+
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="font-semibold">3. Answer Key (Paste e.g. &quot;1:A, 2:B, 3:C&quot; or upload TXT/PDF)</label>
-            <input type="file" accept=".txt,.csv,.pdf" onChange={handleAnswerKeyFile} className="text-[11px]" />
+            <label className="font-semibold">Step 4: Answer Key Text (Matched by Question Number)</label>
+            <button type="button" onClick={handleApplyAnswerKey} className="px-3 py-1 rounded-lg bg-[#18243D] text-white font-semibold">
+              Match Answers
+            </button>
           </div>
           <textarea
             rows={2}
@@ -878,6 +947,7 @@ const AdminUploadQuestionsView: React.FC = () => {
             className="w-full px-3 py-2 rounded-xl border"
           />
         </div>
+
         {stage && (
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs">
@@ -891,31 +961,129 @@ const AdminUploadQuestionsView: React.FC = () => {
         )}
         {savedMsg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs">{savedMsg}</div>}
       </div>
+
       {drafts.length > 0 && (
-        <div className="card-premium p-5 space-y-4">
+        <div className="card-premium p-5 space-y-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-heading text-sm font-bold">Extracted Drafts ({drafts.length})</h2>
-            <div className="flex flex-wrap gap-2">
-              <button onClick={handleImportDrafts} className="px-4 py-2 rounded-xl bg-[#E9E3F7] text-[#18243D] text-xs font-semibold">
-                Save to Review Queue
-              </button>
-              <button onClick={handleCreateTestFromScan} className="px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
-                Scan &amp; Create New Test
-              </button>
-            </div>
+            <h2 className="font-heading text-sm font-bold">
+              Step 5: Verify Extracted Questions ({drafts.length})
+            </h2>
+            <button onClick={handleImportDrafts} className="px-3 py-1.5 rounded-xl bg-[#E9E3F7] text-[#18243D] font-semibold">
+              Save Unverified Drafts to Review Queue
+            </button>
           </div>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
-            {drafts.map((d) => (
-              <div key={d.questionNumber} className="p-3 rounded-xl bg-[#FAF8F5] border text-xs space-y-1">
-                <div className="flex justify-between font-semibold">
-                  <span>Q{d.questionNumber} (Page {d.sourcePage})</span>
-                  <span className={d.requiresReview ? 'text-amber-700' : 'text-emerald-700'}>
-                    Confidence: {Math.round(d.confidence)}% {d.requiresReview ? '• Manual Review Required' : ''}
-                  </span>
+
+          <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+            {drafts.map((d) => {
+              const ans = detectedAnswers[d.questionNumber];
+              const isFlagged = flaggedNums[d.questionNumber] || !ans || d.requiresReview;
+              return (
+                <div key={d.questionNumber} className={`p-3 rounded-xl border space-y-2 ${isFlagged ? 'bg-amber-50/50 border-amber-300' : 'bg-[#FAF8F5]'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                    <span>Q{d.questionNumber} • Page {d.sourcePage} • Confidence: {Math.round(d.confidence)}%</span>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={d.questionType}
+                        onChange={(e) => updateDraft(d.questionNumber, { questionType: e.target.value as QuestionType })}
+                        className="px-2 py-1 rounded-lg border bg-white"
+                      >
+                        {QUESTION_TYPES.map((qt) => (
+                          <option key={qt} value={qt}>{qt}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={ans || ''}
+                        onChange={(e) => {
+                          const val = e.target.value as 'A' | 'B' | 'C' | 'D' | '';
+                          if (val) setDetectedAnswers((p) => ({ ...p, [d.questionNumber]: val }));
+                        }}
+                        className="px-2 py-1 rounded-lg border bg-white"
+                      >
+                        <option value="">Uncertain/Missing</option>
+                        <option value="A">Ans: A</option>
+                        <option value="B">Ans: B</option>
+                        <option value="C">Ans: C</option>
+                        <option value="D">Ans: D</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setFlaggedNums((p) => ({ ...p, [d.questionNumber]: !p[d.questionNumber] }))}
+                        className="px-2 py-1 rounded-lg border bg-white"
+                      >
+                        {flaggedNums[d.questionNumber] ? 'Flagged' : 'Flag'}
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={d.questionTextHi}
+                    onChange={(e) => updateDraft(d.questionNumber, { questionTextHi: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border bg-white"
+                  />
+                  <div className="grid sm:grid-cols-2 gap-1.5">
+                    {d.options.map((opt) => (
+                      <div key={opt.label} className="px-2 py-1 rounded bg-white border text-[11px]">
+                        <strong>{opt.label}:</strong> {opt.textHi}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <p>{d.questionTextHi}</p>
+              );
+            })}
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#FAF8F5] border space-y-3">
+            <label className="flex items-center gap-2 font-semibold cursor-pointer">
+              <input type="checkbox" checked={approvedAll} onChange={(e) => setApprovedAll(e.target.checked)} />
+              <span>Step 6: I have reviewed and approved all questions and answer keys (required before publish)</span>
+            </label>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Step 8: Test Title"
+                value={newTestTitle}
+                onChange={(e) => setNewTestTitle(e.target.value)}
+                className="px-3 py-2 rounded-xl border bg-white"
+              />
+              <select value={paperMode} onChange={(e) => setPaperMode(e.target.value as typeof paperMode)} className="px-3 py-2 rounded-xl border bg-white">
+                <option value="paper_1_practice">Paper 1</option>
+                <option value="paper_2_practice">Paper 2</option>
+                <option value="full_combined">Combined</option>
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" min={1} max={10} value={marksPerQ} onChange={(e) => setMarksPerQ(Number(e.target.value))} title="Marks per Q" className="px-2 py-2 rounded-xl border bg-white" />
+                <input type="number" min={0} step={0.25} value={negativeMarks} onChange={(e) => setNegativeMarks(Number(e.target.value))} title="Negative marks" className="px-2 py-2 rounded-xl border bg-white" />
+                <input type="number" min={10} max={240} value={newTestDuration} onChange={(e) => setNewTestDuration(Number(e.target.value))} title="Duration (min)" className="px-2 py-2 rounded-xl border bg-white" />
               </div>
-            ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
+                <span>Publish immediately to Students</span>
+              </label>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setShowPreview((v) => !v)} className="px-4 py-2 rounded-xl bg-white border font-semibold">
+                  {showPreview ? 'Hide Test Preview' : 'Step 7: Test Preview'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!approvedAll}
+                  onClick={handleCreateTestFromScan}
+                  className="px-4 py-2 rounded-xl bg-[#18243D] text-white font-semibold disabled:opacity-50"
+                >
+                  Step 9: {publishNow ? 'Publish Verified Test' : 'Save Verified Draft'}
+                </button>
+              </div>
+            </div>
+
+            {showPreview && (
+              <div className="p-3 rounded-xl bg-white border space-y-1 text-[11px]">
+                <div className="font-bold">Preview: {newTestTitle || 'Untitled Test'}</div>
+                <div>Questions: {drafts.length} • Total Marks: {drafts.length * marksPerQ} • Negative: -{negativeMarks} • Duration: {newTestDuration} mins • Source: {sourceFileName}</div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1387,6 +1555,61 @@ const AdminMonitoringView: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const AdminAuditLogsView: React.FC = () => {
+  const [logs, setLogs] = useState<Array<{ id: string; action: string; entity_type: string; entity_id?: string; created_at: string }>>([]);
+  const [status, setStatus] = useState('Loading audit logs...');
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setStatus('Supabase not configured.');
+      return;
+    }
+    supabase
+      .from('audit_logs')
+      .select('id, action, entity_type, entity_id, created_at')
+      .order('created_at', { ascending: false })
+      .limit(50)
+      .then(({ data, error }) => {
+        if (error) {
+          setStatus(`Could not load audit_logs: ${error.message}`);
+          return;
+        }
+        setLogs(data || []);
+        setStatus(data && data.length > 0 ? '' : 'No security or audit events recorded yet.');
+      });
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <h1 className="font-heading text-xl font-bold">Security &amp; Audit Logs</h1>
+      {status ? (
+        <div className="card-premium p-6 text-xs text-[#18243D]/70">{status}</div>
+      ) : (
+        <div className="card-premium overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-[#FAF8F5] border-b">
+              <tr>
+                <th className="p-3">Action</th>
+                <th className="p-3">Entity</th>
+                <th className="p-3">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((l) => (
+                <tr key={l.id} className="border-b last:border-0">
+                  <td className="p-3 font-semibold">{l.action}</td>
+                  <td className="p-3">{l.entity_type} {l.entity_id ? `• ${l.entity_id}` : ''}</td>
+                  <td className="p-3 text-[#18243D]/60">{new Date(l.created_at).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
