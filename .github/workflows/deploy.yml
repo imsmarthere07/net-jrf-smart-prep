@@ -35,6 +35,21 @@ jobs:
           npm run typecheck
           npm test
 
+      - name: Verify Supabase Build Secrets
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ]; then
+            echo "::error::Missing GitHub Actions secret VITE_SUPABASE_URL. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing GitHub Actions secret VITE_SUPABASE_ANON_KEY. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "Supabase build environment variables verified."
+
       - name: Build Production Bundle
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/

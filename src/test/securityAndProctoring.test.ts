@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { AppProvider } from '../context/AppContext';
 import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } from '../lib/proctoring';
+import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
 import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
 
@@ -64,5 +65,15 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(summary.inactivityEvents).toBe(1);
     expect(summary.audioEvents).toBe(1);
     expect(summary.faceEvents).toBe(1);
+  });
+
+  it('initializes Supabase client when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured', () => {
+    if (isSupabaseConfigured) {
+      expect(supabase).not.toBeNull();
+      expect(getSupabaseConfigDiagnostic()).toBe('');
+    } else {
+      expect(supabase).toBeNull();
+      expect(getSupabaseConfigDiagnostic()).toMatch(/Authentication service is not configured/);
+    }
   });
 });

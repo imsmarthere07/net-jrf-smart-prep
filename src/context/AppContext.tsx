@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { INITIAL_STUDY_MATERIALS, TEST_1_ALL_QUESTIONS, TEST_1_EXAMS } from '../data/test1Questions';
 import { loadCompletedAttempts, saveCompletedAttempt } from '../lib/examEngine';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   deleteStudyMaterialFromDB,
   deleteVideoResourceFromDB,
@@ -324,7 +324,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isSupabaseConfigured || !supabase) {
       return {
         ok: false,
-        error: 'Authentication service is not configured. Please configure Supabase Auth.',
+        error: getSupabaseConfigDiagnostic() || 'Authentication service is not configured. Please configure Supabase Auth.',
       };
     }
 
@@ -392,7 +392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isSupabaseConfigured || !supabase) {
       return {
         ok: false,
-        message: 'Authentication service is not configured.',
+        message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.',
       };
     }
 
@@ -427,7 +427,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const requestPasswordReset = async (email: string): Promise<{ ok: boolean; message: string }> => {
     if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, message: 'Authentication service is not configured.' };
+      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
     }
     const redirectTo = `${window.location.origin}${window.location.pathname}#/reset-password`;
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
@@ -445,7 +445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, message: 'New password must be at least 8 characters long.' };
     }
     if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, message: 'Authentication service is not configured.' };
+      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
     }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
