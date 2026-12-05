@@ -47,7 +47,7 @@ export const ExamResultPage: React.FC = () => {
       </div>
 
       {/* Overall Score Summary */}
-      <section className="card-premium p-6 bg-gradient-to-r from-[#18243D] to-[#0A1F44] text-white border-none">
+      <section className="rounded-2xl shadow-md p-6 bg-gradient-to-r from-[#18243D] to-[#0A1F44] text-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs text-[#C7A45A] font-semibold uppercase">Verified Exam Report</div>

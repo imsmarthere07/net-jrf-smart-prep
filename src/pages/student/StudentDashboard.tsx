@@ -45,7 +45,7 @@ export const StudentDashboard: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
-      <section className="card-premium p-6 bg-gradient-to-r from-[#18243D] to-[#0A1F44] text-white border-none">
+      <section className="rounded-2xl shadow-md p-6 bg-gradient-to-r from-[#18243D] to-[#0A1F44] text-white">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[#C7A45A] text-[11px] font-semibold">
