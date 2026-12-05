@@ -40,18 +40,18 @@ describe('Conversational AI Tutor — 30+ Multi-Turn & Natural Language Tests', 
   // 1-5: Casual Conversation & Normal Life
   it('1. responds naturally to "Hi" without dumping a study schedule', async () => {
     const r = await turn([msg('user', 'Hi')]);
-    expect(r.content).toContain('नमस्ते');
+    expect(r.content).toContain('Hii');
     expect(r.content).not.toContain('Original Position');
   });
 
   it('2. responds naturally to "Hello!"', async () => {
     const r = await turn([msg('user', 'Hello!')]);
-    expect(r.content).toContain('नमस्ते');
+    expect(r.content).toContain('Hii');
   });
 
   it('3. responds naturally to Roman Hindi greeting "Namaste"', async () => {
     const r = await turn([msg('user', 'Namaste')]);
-    expect(r.content).toContain('नमस्ते');
+    expect(r.content).toContain('Hii');
   });
 
   it('4. responds naturally to "Thanks bhai"', async () => {

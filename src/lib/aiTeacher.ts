@@ -267,7 +267,7 @@ function buildLocalConversationalReply(params: {
   // A. Casual Greetings & Thanks (Never force Political Science!)
   if (/^(hi+|hello+|hey+|namaste|नमस्ते|assalamu alaikum|salam|good morning|good evening)[!. ]*$/i.test(q)) {
     return {
-      content: `नमस्ते ${namePrefix}मैं ठीक हूँ! बताइए, आज हम किस विषय पर बात करें या किस टॉपिक की तैयारी शुरू करें?`,
+      content: `Hii ${namePrefix}मैं ठीक हूँ! बताइए, आज हम किस विषय पर बात करें या किस टॉपिक की तैयारी शुरू करें?`,
       provider: 'local_conversational',
       sourcesUsed: [],
       activeTopic,

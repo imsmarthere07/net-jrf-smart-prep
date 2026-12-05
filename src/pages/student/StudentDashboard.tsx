@@ -80,7 +80,7 @@ export const StudentDashboard: React.FC = () => {
               <span>Target: {user?.targetExam} ({user?.targetGoal})</span>
             </div>
             <h1 className="font-heading text-xl sm:text-2xl font-bold">
-              नमस्ते, {user?.fullName ? user.fullName : 'विद्यार्थी (Aspirant)'}
+              Hii, {user?.fullName ? user.fullName : 'विद्यार्थी (Aspirant)'}
             </h1>
             <p className="text-xs text-[#E9E3F7]/85">
               {user?.pgDegree || user?.college || user?.university
