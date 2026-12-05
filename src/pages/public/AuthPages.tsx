@@ -1,27 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, RefreshCw, ShieldAlert, ShieldCheck, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const LoginPage: React.FC = () => {
-  const { login, register, resendVerificationEmail } = useApp();
+  const { loginWithName, registerWithName } = useApp();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
-  const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setInfo('');
-    setUnverifiedEmail('');
 
     if (mode === 'signup') {
       if (password !== confirmPassword) {
@@ -29,44 +27,24 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setLoading(true);
-      const res = await register({ email, password, acceptedPolicies });
+      const res = await registerWithName({ fullName, password, acceptedPolicies });
       setLoading(false);
       if (!res.ok) {
         setError(res.message);
         return;
       }
-      setInfo(res.message);
-      setUnverifiedEmail(email.trim());
-      setPassword('');
-      setConfirmPassword('');
+      navigate('/app');
       return;
     }
 
     setLoading(true);
-    const res = await login(email, password, 'student');
+    const res = await loginWithName(fullName, password);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error || 'Authentication failed.');
-      if (res.unverifiedEmail) {
-        setUnverifiedEmail(res.unverifiedEmail);
-      }
+      setError(res.error || 'Invalid student name or password.');
       return;
     }
     navigate('/app');
-  };
-
-  const handleResend = async () => {
-    const target = unverifiedEmail || email.trim();
-    if (!target) return;
-    setLoading(true);
-    const res = await resendVerificationEmail(target);
-    setLoading(false);
-    if (res.ok) {
-      setError('');
-      setInfo(res.message);
-    } else {
-      setError(res.message);
-    }
   };
 
   return (
@@ -85,7 +63,7 @@ export const LoginPage: React.FC = () => {
             <h1 className="font-heading text-xl font-bold text-[#18243D]">
               {mode === 'signin' ? 'Student Sign In' : 'Create Student Account'}
             </h1>
-            <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy • Secure Email Authentication</p>
+            <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy • Student Name &amp; Password</p>
           </div>
 
           <div className="grid grid-cols-2 p-1 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10 text-xs font-semibold">
@@ -118,48 +96,24 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
-              <div>{error}</div>
-              {unverifiedEmail && (
-                <button
-                  type="button"
-                  onClick={() => void handleResend()}
-                  className="inline-flex items-center gap-1 font-semibold underline text-[#18243D]"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Resend verification email</span>
-                </button>
-              )}
-            </div>
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>
           )}
           {info && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
-              <div>{info}</div>
-              {unverifiedEmail && (
-                <button
-                  type="button"
-                  onClick={() => void handleResend()}
-                  className="inline-flex items-center gap-1 font-semibold underline text-[#18243D]"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Resend verification email</span>
-                </button>
-              )}
-            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{info}</div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5">Gmail / Email Address</label>
+              <label className="block text-xs font-medium mb-1.5">Student Name</label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
+                <User className="w-4 h-4 text-[#18243D]/40 absolute left-3 top-3" />
                 <input
-                  type="email"
+                  type="text"
                   required
-                  autoComplete="email"
-                  placeholder="Enter your Gmail or email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  placeholder="Enter your name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
                 />
               </div>
@@ -172,9 +126,9 @@ export const LoginPage: React.FC = () => {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={mode === 'signup' ? 8 : 1}
+                  minLength={mode === 'signup' ? 6 : 1}
                   autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'signup' ? 'Create password (min 8 characters)' : 'Enter your password'}
+                  placeholder={mode === 'signup' ? 'Create password (min 6 characters)' : 'Enter your password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-[#18243D]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#00AEEF]"
@@ -197,7 +151,7 @@ export const LoginPage: React.FC = () => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={8}
+                    minLength={6}
                     autoComplete="new-password"
                     placeholder="Re-enter your password"
                     value={confirmPassword}
@@ -236,14 +190,12 @@ export const LoginPage: React.FC = () => {
                 ? 'Please wait...'
                 : mode === 'signin'
                 ? 'Login'
-                : 'Create Account & Send Verification'}
+                : 'Create Student Account'}
             </button>
           </form>
 
           <div className="flex items-center justify-between text-xs pt-2 border-t border-[#18243D]/10">
-            <Link to="/reset-password" className="text-[#0A1F44] hover:underline">
-              Forgot password?
-            </Link>
+            <span className="text-[#18243D]/60">No Gmail needed for students</span>
             <Link to="/admin/login" className="text-[#18243D]/60 hover:text-[#18243D] underline">
               Owner Admin Login →
             </Link>

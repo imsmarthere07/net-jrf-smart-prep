@@ -10,14 +10,16 @@ import {
   parseAuthCallbackParams,
   PRODUCTION_SITE_URL,
 } from '../lib/authCallback';
+import { DEFAULT_STUDENT_PROFILE } from '../context/AppContext';
 import { computeRiskLevel, createProctoringEvent, summarizeProctoringEvents } from '../lib/proctoring';
+import { loginStudentWithName, parseAnswerKeyText, registerStudentWithName } from '../lib/studentNameAuth';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AdminPortal } from '../pages/admin/AdminPortal';
 import { AdminLoginPage, LoginPage } from '../pages/public/AuthPages';
 import { LandingPage } from '../pages/public/LandingPage';
 
 describe('Security, Authentication & Proctoring Verification', () => {
-  it('LoginPage renders blank email and password inputs with Login and First-Time Signup tabs', () => {
+  it('LoginPage renders blank Student Name and Password inputs without Gmail input', () => {
     render(
       React.createElement(
         AppProvider,
@@ -25,14 +27,44 @@ describe('Security, Authentication & Proctoring Verification', () => {
         React.createElement(HashRouter, null, React.createElement(LoginPage))
       )
     );
-    const emailInput = screen.getByPlaceholderText(/Enter your Gmail or email/i) as HTMLInputElement;
+    const nameInput = screen.getByPlaceholderText(/Enter your name/i) as HTMLInputElement;
     const passInput = screen.getByPlaceholderText(/Enter your password/i) as HTMLInputElement;
-    expect(emailInput.value).toBe('');
+    expect(nameInput.value).toBe('');
     expect(passInput.value).toBe('');
+    expect(screen.queryByPlaceholderText(/Gmail/i)).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Login$/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: /First-Time Signup/i })).toBeInTheDocument();
     const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
+  });
+
+  it('registers and logs in students by Name + Password and parses answer keys', async () => {
+    const reg = await registerStudentWithName({
+      fullName: 'Aarav Kumar',
+      password: 'studyPassword123',
+      acceptedPolicies: true,
+      baseProfile: DEFAULT_STUDENT_PROFILE,
+    });
+    expect(reg.ok).toBe(true);
+    expect(reg.profile?.role).toBe('student');
+
+    const bad = await loginStudentWithName({
+      fullName: 'Aarav Kumar',
+      password: 'wrongPassword',
+      baseProfile: DEFAULT_STUDENT_PROFILE,
+    });
+    expect(bad.ok).toBe(false);
+
+    const ok = await loginStudentWithName({
+      fullName: 'Aarav Kumar',
+      password: 'studyPassword123',
+      baseProfile: DEFAULT_STUDENT_PROFILE,
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.profile?.studentId).toBe(reg.profile?.studentId);
+
+    const keyMap = parseAnswerKeyText('1:A, 2:C, 3:B, 4:D');
+    expect(keyMap).toEqual({ 1: 'A', 2: 'C', 3: 'B', 4: 'D' });
   });
 
   it('LandingPage exposes Student Login, Register, and Owner Admin Login link to #/admin/login', () => {

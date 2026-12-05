@@ -28,6 +28,7 @@ import {
   extractFromPdfFile,
 } from '../../lib/ocrPipeline';
 import { uploadPrivateStudyPdf } from '../../lib/supabaseService';
+import { parseAnswerKeyText } from '../../lib/studentNameAuth';
 import { extractYouTubeVideoId, getYouTubeThumbnail, YOUTUBE_CATEGORIES } from '../../lib/youtube';
 import {
   DifficultyLevel,
@@ -736,10 +737,13 @@ const AdminQuestionBankView: React.FC = () => {
 };
 
 const AdminUploadQuestionsView: React.FC = () => {
-  const { addQuestions } = useApp();
+  const { addQuestions, addExam } = useApp();
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [drafts, setDrafts] = useState<ExtractedDraftQuestion[]>([]);
+  const [answerKeyRaw, setAnswerKeyRaw] = useState('');
+  const [newTestTitle, setNewTestTitle] = useState('');
+  const [newTestDuration, setNewTestDuration] = useState(60);
   const [savedMsg, setSavedMsg] = useState('');
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -747,6 +751,9 @@ const AdminUploadQuestionsView: React.FC = () => {
     if (!file) return;
     setSavedMsg('');
     setDrafts([]);
+    if (!newTestTitle) {
+      setNewTestTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
     if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       const res = await extractFromPdfFile(file, (pct, st) => {
         setProgress(pct);
@@ -762,22 +769,115 @@ const AdminUploadQuestionsView: React.FC = () => {
     }
   };
 
+  const handleAnswerKeyFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      const res = await extractFromPdfFile(file, () => {});
+      const text = res.drafts.map((d) => `${d.questionNumber} ${d.questionTextHi}`).join('\n');
+      setAnswerKeyRaw((prev) => (prev ? `${prev}\n${text}` : text));
+    } else {
+      const txt = await file.text();
+      setAnswerKeyRaw((prev) => (prev ? `${prev}\n${txt}` : txt));
+    }
+  };
+
   const handleImportDrafts = () => {
     addQuestions(drafts.map(draftToExamQuestion));
     setSavedMsg(`${drafts.length} OCR-extracted questions added to Review Queue (never auto-published). Verify answer keys in Answer Key Management.`);
     setDrafts([]);
   };
 
+  const handleCreateTestFromScan = () => {
+    if (drafts.length === 0) return;
+    const keyMap = parseAnswerKeyText(answerKeyRaw);
+    const createdQuestions = drafts.map((d) => {
+      const q = draftToExamQuestion(d);
+      const mappedOpt = keyMap[d.questionNumber];
+      return {
+        ...q,
+        correctOption: mappedOpt || q.correctOption || 'A',
+        isAdminApproved: true,
+        isPublished: true,
+      };
+    });
+    const p1Count = createdQuestions.filter((q) => q.paperType === 'paper_1').length;
+    const p2Count = createdQuestions.length - p1Count;
+    const examId = `scanned-test-${Date.now()}`;
+    const title = newTestTitle.trim() || `Scanned Mock Test (${createdQuestions.length} Qs)`;
+
+    addQuestions(createdQuestions);
+    addExam({
+      id: examId,
+      title,
+      mode: p1Count > 0 && p2Count > 0 ? 'full_combined' : p1Count > 0 ? 'paper_1_practice' : 'paper_2_practice',
+      totalQuestions: createdQuestions.length,
+      totalMarks: createdQuestions.length * 2,
+      marksPerQuestion: 2,
+      negativeMarks: 0,
+      durationMinutes: Math.max(10, newTestDuration),
+      isPublished: true,
+      proctoringEnabled: true,
+      questionStart: 1,
+      questionEnd: createdQuestions.length,
+      selectedQuestionIds: createdQuestions.map((q) => q.id),
+    });
+
+    setSavedMsg(`Created & published "${title}" with ${createdQuestions.length} scanned questions! Students can now attempt it in Mock Tests.`);
+    setDrafts([]);
+    setAnswerKeyRaw('');
+    setNewTestTitle('');
+  };
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-heading text-xl font-bold">OCR Paper Import (PDF / Scanned Images)</h1>
+        <h1 className="font-heading text-xl font-bold">OCR Paper Import &amp; Test Scanner (PDF + Answer Key)</h1>
         <p className="text-xs text-[#18243D]/70">
-          UPLOAD → PDF EXTRACTION / OCR → PREVIEW → MANUAL REVIEW → VERIFY ANSWER KEY → PUBLISH
+          UPLOAD QUESTION PDF + ANSWER KEY → SCAN &amp; MAP → CREATE &amp; PUBLISH NEW TEST
         </p>
       </div>
-      <div className="card-premium p-6 space-y-4">
-        <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFile} className="block w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold" />
+      <div className="card-premium p-6 space-y-4 text-xs">
+        <div>
+          <label className="block font-semibold mb-1.5">1. Upload Question Paper (PDF / Image)</label>
+          <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFile} className="block w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold" />
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold mb-1">2. New Test Title</label>
+            <input
+              type="text"
+              placeholder="e.g. Political Science Mock Test 2"
+              value={newTestTitle}
+              onChange={(e) => setNewTestTitle(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Duration (Minutes)</label>
+            <input
+              type="number"
+              min={10}
+              max={240}
+              value={newTestDuration}
+              onChange={(e) => setNewTestDuration(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border"
+            />
+          </div>
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="font-semibold">3. Answer Key (Paste e.g. &quot;1:A, 2:B, 3:C&quot; or upload TXT/PDF)</label>
+            <input type="file" accept=".txt,.csv,.pdf" onChange={handleAnswerKeyFile} className="text-[11px]" />
+          </div>
+          <textarea
+            rows={2}
+            placeholder="1:A, 2:C, 3:B, 4:D..."
+            value={answerKeyRaw}
+            onChange={(e) => setAnswerKeyRaw(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border"
+          />
+        </div>
         {stage && (
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs">
@@ -793,11 +893,16 @@ const AdminUploadQuestionsView: React.FC = () => {
       </div>
       {drafts.length > 0 && (
         <div className="card-premium p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-heading text-sm font-bold">Extracted Drafts ({drafts.length})</h2>
-            <button onClick={handleImportDrafts} className="px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
-              Import to Review Queue
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={handleImportDrafts} className="px-4 py-2 rounded-xl bg-[#E9E3F7] text-[#18243D] text-xs font-semibold">
+                Save to Review Queue
+              </button>
+              <button onClick={handleCreateTestFromScan} className="px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
+                Scan &amp; Create New Test
+              </button>
+            </div>
           </div>
           <div className="space-y-2 max-h-80 overflow-y-auto">
             {drafts.map((d) => (
@@ -1311,10 +1416,34 @@ const AdminResultsView: React.FC = () => {
 };
 
 const AdminSettingsView: React.FC = () => {
-  const { registrationMode, setRegistrationMode } = useApp();
+  const { registrationMode, setRegistrationMode, sendAdminReauthOtp, updateAdminPasswordWithOtp, user } = useApp();
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [otpStatus, setOtpStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleSendOtp = async () => {
+    setBusy(true);
+    const res = await sendAdminReauthOtp();
+    setBusy(false);
+    setOtpStatus(res);
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await updateAdminPasswordWithOtp(otp, newPassword);
+    setBusy(false);
+    setOtpStatus(res);
+    if (res.ok) {
+      setOtp('');
+      setNewPassword('');
+    }
+  };
+
   return (
     <div className="space-y-4 max-w-xl">
-      <h1 className="font-heading text-xl font-bold">Platform Settings</h1>
+      <h1 className="font-heading text-xl font-bold">Platform &amp; Admin Security Settings</h1>
       <div className="card-premium p-5 space-y-3 text-xs">
         <div className="font-semibold">Student Registration Mode</div>
         <select
@@ -1322,9 +1451,55 @@ const AdminSettingsView: React.FC = () => {
           onChange={(e) => setRegistrationMode(e.target.value as 'invite_only' | 'admin_approval')}
           className="w-full px-3 py-2 rounded-xl border text-sm"
         >
-          <option value="invite_only">Invitation-Only Registration (Default)</option>
+          <option value="invite_only">Student Name + Password (No Gmail Required)</option>
           <option value="admin_approval">Public Registration with Admin Approval</option>
         </select>
+      </div>
+
+      <div className="card-premium p-5 space-y-3 text-xs">
+        <div className="font-semibold">Change Owner Admin Password via Gmail OTP</div>
+        <p className="text-[#18243D]/70">
+          Verified Owner Email: <strong>{user?.email || 'Configured in Supabase Auth'}</strong>
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleSendOtp()}
+          className="px-4 py-2 rounded-xl bg-[#E9E3F7] text-[#18243D] font-semibold disabled:opacity-60"
+        >
+          Send Gmail OTP
+        </button>
+        {otpStatus && (
+          <div className={`p-2.5 rounded-xl border ${otpStatus.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
+            {otpStatus.message}
+          </div>
+        )}
+        <form onSubmit={handleChangePassword} className="space-y-2.5 pt-1">
+          <input
+            type="text"
+            required
+            placeholder="Enter 6-digit Gmail OTP"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border text-sm"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            placeholder="New Admin Password (min 8 characters)"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border text-sm"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 rounded-xl bg-[#18243D] text-white font-semibold disabled:opacity-60"
+          >
+            Update Admin Password with OTP
+          </button>
+        </form>
       </div>
     </div>
   );

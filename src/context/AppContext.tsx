@@ -7,6 +7,7 @@ import {
   mapAuthCallbackError,
   parseAuthCallbackParams,
 } from '../lib/authCallback';
+import { loginStudentWithName, registerStudentWithName } from '../lib/studentNameAuth';
 import { getSupabaseConfigDiagnostic, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   deleteStudyMaterialFromDB,
@@ -76,11 +77,15 @@ interface AppContextValue {
   approveStudent: (studentId: string) => void;
   rejectStudent: (studentId: string) => void;
   login: (email: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string; unverifiedEmail?: string }>;
+  loginWithName: (fullName: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerWithName: (params: { fullName: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
   register: (params: { fullName?: string; email: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
   resendVerificationEmail: (email: string) => Promise<{ ok: boolean; message: string }>;
   processAuthCallback: () => Promise<{ ok: boolean; title: string; message: string; canResend?: boolean; type?: string | null; emailVerified?: boolean }>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
   updatePassword: (newPassword: string) => Promise<{ ok: boolean; message: string }>;
+  sendAdminReauthOtp: () => Promise<{ ok: boolean; message: string }>;
+  updateAdminPasswordWithOtp: (otp: string, newPassword: string) => Promise<{ ok: boolean; message: string }>;
   logout: () => Promise<void>;
   updateProfile: (patch: Partial<StudentAcademicProfile>) => void;
   attempts: ExamAttemptRecord[];
@@ -639,6 +644,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, message: 'Password updated successfully! You can now sign in with your new password.' };
   };
 
+  const loginWithName = async (fullName: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    const res = await loginStudentWithName({
+      fullName,
+      password,
+      baseProfile: DEFAULT_STUDENT_PROFILE,
+    });
+    if (!res.ok || !res.profile) {
+      return { ok: false, error: res.error || 'Invalid student name or password.' };
+    }
+    setUser(res.profile);
+    return { ok: true };
+  };
+
+  const registerWithName = async (params: {
+    fullName: string;
+    password: string;
+    acceptedPolicies: boolean;
+  }): Promise<{ ok: boolean; message: string }> => {
+    const res = await registerStudentWithName({
+      ...params,
+      baseProfile: DEFAULT_STUDENT_PROFILE,
+    });
+    if (!res.ok || !res.profile) {
+      return { ok: false, message: res.message };
+    }
+    setUser(res.profile);
+    setManagedStudents((prev) => {
+      const next = [res.profile!, ...prev.filter((s) => s.studentId !== res.profile!.studentId)];
+      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(next));
+      return next;
+    });
+    return { ok: true, message: res.message };
+  };
+
+  const sendAdminReauthOtp = async (): Promise<{ ok: boolean; message: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
+    }
+    const { error } = await supabase.auth.reauthenticate();
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    return { ok: true, message: 'OTP sent to your admin Gmail! Enter the 6-digit OTP below.' };
+  };
+
+  const updateAdminPasswordWithOtp = async (otp: string, newPassword: string): Promise<{ ok: boolean; message: string }> => {
+    if (newPassword.length < 8) {
+      return { ok: false, message: 'New admin password must be at least 8 characters long.' };
+    }
+    if (!otp.trim()) {
+      return { ok: false, message: 'Please enter the Gmail OTP.' };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, message: getSupabaseConfigDiagnostic() || 'Authentication service is not configured.' };
+    }
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+      nonce: otp.trim(),
+    });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    return { ok: true, message: 'Admin password updated securely via Gmail OTP!' };
+  };
+
   const logout = async () => {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
@@ -995,11 +1065,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveStudent,
         rejectStudent,
         login,
+        loginWithName,
+        registerWithName,
         register,
         resendVerificationEmail,
         processAuthCallback,
         requestPasswordReset,
         updatePassword,
+        sendAdminReauthOtp,
+        updateAdminPasswordWithOtp,
         logout,
         updateProfile,
         attempts,
