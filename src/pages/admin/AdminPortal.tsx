@@ -32,6 +32,7 @@ import {
   DifficultyLevel,
   ExamQuestion,
   MaterialCategory,
+  MotivationVideoCategory,
   PaperType,
   QuestionLanguage,
   QuestionType,
@@ -304,12 +305,24 @@ const AdminContentManagementView: React.FC = () => {
   const [publishDate, setPublishDate] = useState(new Date().toISOString().slice(0, 10));
   const [contentHi, setContentHi] = useState('');
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState('');
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFileError('');
     if (!title.trim()) return;
+    if (pdfFile) {
+      if (!pdfFile.name.toLowerCase().endsWith('.pdf') && pdfFile.type !== 'application/pdf') {
+        setFileError('Invalid file type: Only PDF (.pdf) files are allowed.');
+        return;
+      }
+      if (pdfFile.size > 20 * 1024 * 1024) {
+        setFileError('File too large: Maximum allowed PDF size is 20 MB.');
+        return;
+      }
+    }
     setUploading(true);
     let storagePath: string | undefined;
     if (pdfFile) {
@@ -434,6 +447,7 @@ const AdminContentManagementView: React.FC = () => {
           className="w-full px-3 py-2 rounded-xl border text-xs"
         />
 
+        {fileError && <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs">{fileError}</div>}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <input
             type="file"
@@ -1019,11 +1033,29 @@ const AdminYouTubeManagerView: React.FC = () => {
 };
 
 const AdminMotivationManagerView: React.FC = () => {
-  const { motivations, addMotivation, togglePublishMotivation, deleteMotivation, examTargetDate, setExamTargetDate } = useApp();
+  const {
+    motivations,
+    addMotivation,
+    togglePublishMotivation,
+    deleteMotivation,
+    videos,
+    addVideo,
+    deleteVideo,
+    examTargetDate,
+    setExamTargetDate,
+  } = useApp();
   const [messageHi, setMessageHi] = useState('');
   const [messageEn, setMessageEn] = useState('');
   const [isIslamic, setIsIslamic] = useState(false);
   const [refText, setRefText] = useState('');
+
+  const [motVideoUrl, setMotVideoUrl] = useState('');
+  const [motVideoTitle, setMotVideoTitle] = useState('');
+  const [motChannel, setMotChannel] = useState('');
+  const [motVideoCategory, setMotVideoCategory] = useState<MotivationVideoCategory>('Exam Motivation');
+  const [motVideoError, setMotVideoError] = useState('');
+
+  const motivationVideos = videos.filter((v) => v.isMotivationVideo);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1041,6 +1073,38 @@ const AdminMotivationManagerView: React.FC = () => {
     setMessageHi('');
     setMessageEn('');
     setRefText('');
+  };
+
+  const handleAddMotivationVideo = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMotVideoError('');
+    const videoId = extractYouTubeVideoId(motVideoUrl);
+    if (!videoId) {
+      setMotVideoError('Invalid YouTube URL or 11-character Video ID.');
+      return;
+    }
+    addVideo({
+      id: `motvid-${Date.now()}`,
+      videoId,
+      youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      title: motVideoTitle.trim(),
+      channelName: motChannel.trim(),
+      category: 'Paper 1 Teaching Aptitude',
+      paperType: 'paper_1',
+      unitNumber: 1,
+      topicTitle: motVideoCategory,
+      language: 'Both',
+      relevanceNote: motVideoCategory,
+      isRecommended: true,
+      isFeatured: false,
+      isPublished: true,
+      isMotivationVideo: true,
+      motivationCategory: motVideoCategory,
+      createdAt: new Date().toISOString(),
+    });
+    setMotVideoUrl('');
+    setMotVideoTitle('');
+    setMotChannel('');
   };
 
   return (
@@ -1071,6 +1135,41 @@ const AdminMotivationManagerView: React.FC = () => {
           Publish Message
         </button>
       </form>
+
+      <form onSubmit={handleAddMotivationVideo} className="card-premium p-5 space-y-3 text-xs">
+        <h2 className="font-heading text-sm font-bold">Add JRF Motivation Video</h2>
+        {motVideoError && <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700">{motVideoError}</div>}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <input type="text" required placeholder="YouTube URL or Video ID" value={motVideoUrl} onChange={(e) => setMotVideoUrl(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" required placeholder="Video Title" value={motVideoTitle} onChange={(e) => setMotVideoTitle(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" required placeholder="Channel / Speaker Name" value={motChannel} onChange={(e) => setMotChannel(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <select value={motVideoCategory} onChange={(e) => setMotVideoCategory(e.target.value as MotivationVideoCategory)} className="px-3 py-2 rounded-xl border">
+            <option value="Exam Motivation">Exam Motivation</option>
+            <option value="Political Science Academic Motivation">Political Science Academic Motivation</option>
+            <option value="Study Motivation Videos">Study Motivation Videos</option>
+          </select>
+        </div>
+        <button type="submit" className="px-5 py-2 rounded-xl bg-[#18243D] text-white font-semibold">
+          Publish Motivation Video
+        </button>
+      </form>
+
+      {motivationVideos.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-heading text-xs font-bold uppercase tracking-wider text-[#18243D]/60">Published Motivation Videos</h3>
+          {motivationVideos.map((v) => (
+            <div key={v.id} className="card-premium p-3 text-xs flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-semibold truncate">{v.title}</div>
+                <div className="text-[#18243D]/60">{v.channelName} • {v.motivationCategory || 'Exam Motivation'}</div>
+              </div>
+              <button onClick={() => deleteVideo(v.id)} className="p-1.5 text-rose-600 shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="space-y-2">
         {motivations.map((m) => (

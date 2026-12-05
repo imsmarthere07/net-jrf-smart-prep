@@ -36,20 +36,33 @@ export type MaterialCategory =
 
 export type VideoCategory =
   | 'Political Theory'
-  | 'Western Political Thought'
-  | 'Indian Political Thought'
+  | 'Political Thought — Western'
+  | 'Political Thought — Indian'
   | 'Indian Government and Politics'
   | 'Comparative Political Analysis'
   | 'International Relations'
-  | 'Public Administration'
+  | "India's Foreign Policy"
   | 'Political Institutions'
+  | 'Public Administration'
   | 'Governance and Public Policy'
   | 'Research Methodology'
+  | 'Political Processes'
+  | 'Constitutional and Political Developments'
+  | 'Important Political Thinkers'
+  | 'Previous Year Questions'
+  | 'PYQ Analysis'
+  | 'Unit-wise Revision'
+  | 'Full-Length Mock Test Discussions'
   | 'Paper 1 Teaching Aptitude'
   | 'Paper 1 Research Aptitude'
   | 'Paper 1 Communication'
   | 'Paper 1 ICT'
   | 'Paper 1 Higher Education';
+
+export type MotivationVideoCategory =
+  | 'Exam Motivation'
+  | 'Political Science Academic Motivation'
+  | 'Study Motivation Videos';
 
 export interface StudentAcademicProfile {
   studentId: string;
@@ -267,6 +280,8 @@ export interface VideoResource {
   language: 'Hindi' | 'English' | 'Both';
   relevanceNote: string;
   playlistName?: string;
+  isMotivationVideo?: boolean;
+  motivationCategory?: MotivationVideoCategory;
   isRecommended: boolean;
   isFeatured: boolean;
   isPublished: boolean;

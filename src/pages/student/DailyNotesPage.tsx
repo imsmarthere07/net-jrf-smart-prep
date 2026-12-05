@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Bookmark, CheckCircle2, Download, FileText, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getPrivateStudyMaterialUrl } from '../../lib/supabaseService';
 import { StudyMaterial } from '../../types';
 
 export const DailyNotesPage: React.FC = () => {
@@ -34,7 +35,14 @@ export const DailyNotesPage: React.FC = () => {
     });
   }, [studyMaterials, paperFilter, onlyBookmarked, bookmarkedMaterialIds, search]);
 
-  const handleDownloadNote = (mat: StudyMaterial) => {
+  const handleDownloadNote = async (mat: StudyMaterial) => {
+    if (mat.storagePath && !mat.storagePath.startsWith('inline/') && !mat.storagePath.startsWith('local-pdf/')) {
+      const signedUrl = await getPrivateStudyMaterialUrl(mat.storagePath);
+      if (signedUrl) {
+        window.open(signedUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+    }
     const text = `${mat.title}\n${mat.paperType === 'paper_1' ? 'Paper 1' : 'Paper 2'} • Unit ${mat.unitNumber}\n\n${mat.contentHi}\n\nEnglish Summary:\n${mat.contentEn || ''}`;
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);

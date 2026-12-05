@@ -3,27 +3,43 @@ import {
   Award,
   Calendar,
   CheckCircle2,
+  ExternalLink,
   Flame,
   HeartHandshake,
   Pause,
   Play,
   RotateCcw,
   Timer,
+  X,
+  Youtube,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ALL_SYLLABUS_UNITS } from '../../data/syllabus';
+import { getYouTubeEmbedUrl, getYouTubeThumbnail } from '../../lib/youtube';
+import { MotivationVideoCategory, VideoResource } from '../../types';
+
+const MOTIVATION_VIDEO_CATS: ('All' | MotivationVideoCategory)[] = [
+  'All',
+  'Exam Motivation',
+  'Political Science Academic Motivation',
+  'Study Motivation Videos',
+];
 
 export const MotivationHubPage: React.FC = () => {
   const {
     user,
     updateProfile,
     motivations,
+    videos,
     studyTasks,
     toggleStudyTask,
     completedTopicIds,
     attempts,
     examTargetDate,
   } = useApp();
+
+  const [motVideoCat, setMotVideoCat] = useState<'All' | MotivationVideoCategory>('All');
+  const [activeMotVideo, setActiveMotVideo] = useState<VideoResource | null>(null);
 
   // Pomodoro state (25m Focus / 5m Break)
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
@@ -70,7 +86,7 @@ export const MotivationHubPage: React.FC = () => {
         <div>
           <h1 className="font-heading text-2xl font-bold flex items-center gap-2">
             <Flame className="w-6 h-6 text-[#C7A45A]" />
-            <span>JRF Motivation & Daily Focus</span>
+            <span>JRF Motivation & Success Hub</span>
           </h1>
           <p className="text-xs text-[#18243D]/70">
             UGC NET + JRF लक्ष्य के लिए अनुशासन, निरंतरता, दैनिक लक्ष्य एवं पोमोडोरो फोकस सिस्टम
@@ -219,11 +235,96 @@ export const MotivationHubPage: React.FC = () => {
                 checked={user?.islamicRemindersEnabled !== false}
                 onChange={(e) => updateProfile({ islamicRemindersEnabled: e.target.checked })}
               />
-              <span>Show Islamic-Friendly Reminders</span>
+              <span>Show Islamic-Friendly Reflections</span>
             </label>
           </div>
         </section>
       </div>
+
+      {/* Motivation Video Hub */}
+      <section className="card-premium p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-base font-bold flex items-center gap-2">
+            <Youtube className="w-5 h-5 text-rose-600" />
+            <span>JRF Motivation & Study Videos</span>
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {MOTIVATION_VIDEO_CATS.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setMotVideoCat(cat)}
+                className={`px-3 py-1 rounded-full text-xs font-medium ${
+                  motVideoCat === cat ? 'bg-[#18243D] text-white' : 'bg-[#FAF8F5] text-[#18243D]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {videos.filter(
+          (v) =>
+            v.isPublished &&
+            v.isMotivationVideo &&
+            (motVideoCat === 'All' || v.motivationCategory === motVideoCat)
+        ).length === 0 ? (
+          <p className="text-xs text-[#18243D]/60">
+            अभी इस श्रेणी में कोई प्रकाशित मोटिवेशन वीडियो नहीं है। Admin जल्द ही सत्यापित वीडियो जोड़ सकते हैं।
+          </p>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {videos
+              .filter(
+                (v) =>
+                  v.isPublished &&
+                  v.isMotivationVideo &&
+                  (motVideoCat === 'All' || v.motivationCategory === motVideoCat)
+              )
+              .map((v) => (
+                <div key={v.id} className="rounded-xl border border-[#18243D]/10 overflow-hidden bg-[#FAF8F5]">
+                  <img src={getYouTubeThumbnail(v.videoId)} alt={v.title} className="w-full h-36 object-cover" />
+                  <div className="p-3 space-y-1.5">
+                    <div className="text-[10px] font-semibold text-[#0A1F44]">{v.motivationCategory}</div>
+                    <div className="text-xs font-semibold line-clamp-2">{v.title}</div>
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        onClick={() => setActiveMotVideo(v)}
+                        className="flex-1 py-1.5 rounded-lg bg-[#18243D] text-white text-xs font-semibold"
+                      >
+                        Watch Here
+                      </button>
+                      <a
+                        href={v.youtubeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+
+      {activeMotVideo && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="card-premium max-w-2xl w-full overflow-hidden">
+            <div className="p-3 bg-[#18243D] text-white flex justify-between items-center text-xs font-semibold">
+              <span className="truncate">{activeMotVideo.title}</span>
+              <button onClick={() => setActiveMotVideo(null)} aria-label="Close video">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="aspect-video bg-black">
+              <iframe src={getYouTubeEmbedUrl(activeMotVideo.videoId)} title={activeMotVideo.title} className="w-full h-full" allowFullScreen />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

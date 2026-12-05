@@ -15,7 +15,12 @@ import {
 } from '../lib/examEngine';
 import { parseQuestionsFromText } from '../lib/ocrPipeline';
 import { createProctoringEvent } from '../lib/proctoring';
-import { extractYouTubeVideoId, INITIAL_VIDEO_RESOURCES, YOUTUBE_CATEGORIES } from '../lib/youtube';
+import {
+  extractYouTubeVideoId,
+  INITIAL_VIDEO_RESOURCES,
+  POLITICAL_SCIENCE_VIDEO_CATEGORIES,
+  YOUTUBE_CATEGORIES,
+} from '../lib/youtube';
 import { DEFAULT_STUDENT_PROFILE } from '../context/AppContext';
 import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { ExamAttemptRecord, QuestionTimeLog, StudentResponseRecord } from '../types';
@@ -152,8 +157,8 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     expect(ev.studentId).toBe('student-001');
   });
 
-  it('validates YouTube video URLs, 15 categories, and verified motivation entries', () => {
-    expect(YOUTUBE_CATEGORIES).toHaveLength(15);
+  it('validates YouTube video URLs, 18 Political Science + 5 Paper 1 categories, and verified motivation entries', () => {
+    expect(YOUTUBE_CATEGORIES).toHaveLength(23);
     expect(extractYouTubeVideoId('https://www.youtube.com/watch?v=7tDnetB-UpI')).toBe('7tDnetB-UpI');
     expect(extractYouTubeVideoId('https://youtu.be/TdYP5JCWt6A')).toBe('TdYP5JCWt6A');
     expect(extractYouTubeVideoId('https://example.com/not-youtube')).toBeNull();
@@ -178,5 +183,12 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     render(React.createElement(App));
     expect(screen.getAllByText(/NET\/JRF SMART ACADEMY/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Student Login/i)).toBeInTheDocument();
+  });
+
+  it('provides all 18 Political Science video categories and validates YouTube IDs', () => {
+    expect(POLITICAL_SCIENCE_VIDEO_CATEGORIES).toHaveLength(18);
+    expect(YOUTUBE_CATEGORIES).toHaveLength(23);
+    expect(extractYouTubeVideoId('https://youtu.be/7tDnetB-UpI')).toBe('7tDnetB-UpI');
+    expect(extractYouTubeVideoId('not-a-valid-youtube-url')).toBeNull();
   });
 });

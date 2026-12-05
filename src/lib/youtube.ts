@@ -1,16 +1,28 @@
 import { VideoCategory, VideoResource } from '../types';
 
-export const YOUTUBE_CATEGORIES: VideoCategory[] = [
+export const POLITICAL_SCIENCE_VIDEO_CATEGORIES: VideoCategory[] = [
   'Political Theory',
-  'Western Political Thought',
-  'Indian Political Thought',
+  'Political Thought — Western',
+  'Political Thought — Indian',
   'Indian Government and Politics',
   'Comparative Political Analysis',
   'International Relations',
-  'Public Administration',
+  "India's Foreign Policy",
   'Political Institutions',
+  'Public Administration',
   'Governance and Public Policy',
   'Research Methodology',
+  'Political Processes',
+  'Constitutional and Political Developments',
+  'Important Political Thinkers',
+  'Previous Year Questions',
+  'PYQ Analysis',
+  'Unit-wise Revision',
+  'Full-Length Mock Test Discussions',
+];
+
+export const YOUTUBE_CATEGORIES: VideoCategory[] = [
+  ...POLITICAL_SCIENCE_VIDEO_CATEGORIES,
   'Paper 1 Teaching Aptitude',
   'Paper 1 Research Aptitude',
   'Paper 1 Communication',

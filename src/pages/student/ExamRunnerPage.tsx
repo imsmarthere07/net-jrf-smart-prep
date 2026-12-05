@@ -582,10 +582,13 @@ export const ExamRunnerPage: React.FC = () => {
               </button>
               <button
                 disabled={currentIndex === examQuestions.length - 1}
-                onClick={() => setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1))}
+                onClick={() => {
+                  updateResponse(selectedOpt, selectedOpt ? 'answered' : 'not_answered');
+                  setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1));
+                }}
                 className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold disabled:opacity-40"
               >
-                <span>Next</span>
+                <span>Save & Next</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
