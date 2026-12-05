@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { HashRouter } from 'react-router-dom';
+import rlsSql from '../../supabase/migrations/002_rls_policies.sql?raw';
 import { describe, expect, it } from 'vitest';
 import { AppProvider } from '../context/AppContext';
 import {
@@ -34,12 +35,40 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
   });
 
-  it('LandingPage footer exposes only Owner Admin Login link (no student login/register)', () => {
+  it('LandingPage exposes Student Login, Register, and Owner Admin Login link to #/admin/login', () => {
     render(React.createElement(HashRouter, null, React.createElement(LandingPage)));
     const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
-    expect(screen.queryByRole('link', { name: /Student Login/i })).toBeNull();
-    expect(screen.queryByRole('link', { name: /Register/i })).toBeNull();
+    expect(screen.getByRole('link', { name: /Student Login/i })).toHaveAttribute('href', '#/login');
+    expect(screen.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '#/register');
+  });
+
+  it('002_rls_policies.sql enforces column triggers and blocks mark, approval, role, and proctoring tampering', () => {
+    const sql = rlsSql;
+
+    // Exam result & response immutability
+    expect(sql).toContain('guard_exam_attempt_immutable_fields');
+    expect(sql).toContain('guard_student_response_scoring');
+    expect(sql).toContain('Admins delete exam attempts');
+    expect(sql).toContain('Admins delete responses');
+
+    // Profile approval & active flag protection
+    expect(sql).toContain('guard_profile_admin_fields');
+    expect(sql).toContain('Students cannot modify is_active or approval_status');
+
+    // Role escalation prevention
+    expect(sql).toContain('Admins insert roles');
+    expect(sql).toContain('Admins update roles');
+    expect(sql).toContain('Admins delete roles');
+    expect(sql).toContain('SET search_path = public');
+
+    // Proctoring & performance protection
+    expect(sql).toContain('reviewed_by IS NULL AND review_note IS NULL');
+    expect(sql).toContain('Admins update proctoring events');
+    expect(sql).toContain('Admins manage student performance');
+
+    // Answer key & explanation protection (only after submit)
+    expect(sql).toContain("ea.status IN ('submitted', 'auto_submitted')");
   });
 
   it('AdminLoginPage renders blank owner credentials without sandbox bypass notice', () => {

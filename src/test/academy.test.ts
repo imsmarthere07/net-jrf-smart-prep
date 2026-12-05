@@ -179,10 +179,10 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     expect(DEFAULT_STUDENT_PROFILE.subject).toBe('Political Science');
   });
 
-  it('renders the public LandingPage with branding and direct Open Dashboard CTA', () => {
+  it('renders the public LandingPage with branding and login CTA', () => {
     render(React.createElement(App));
     expect(screen.getAllByText(/NET\/JRF SMART ACADEMY/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Open Dashboard/i)).toBeInTheDocument();
+    expect(screen.getByText(/Student Login/i)).toBeInTheDocument();
   });
 
   it('provides all 18 Political Science video categories and validates YouTube IDs', () => {

@@ -28,16 +28,16 @@ export const LandingPage: React.FC = () => {
           </div>
           <div className="flex items-center gap-2.5">
             <Link
-              to="/app/ai-teacher"
+              to="/login"
               className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
-              AI Teacher
+              Student Login
             </Link>
             <Link
-              to="/app"
+              to="/register"
               className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#C7A45A] hover:bg-[#b8944a] text-[#18243D] transition-colors"
             >
-              Open Dashboard
+              Register
             </Link>
           </div>
         </div>
@@ -60,10 +60,10 @@ export const LandingPage: React.FC = () => {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Link
-              to="/app"
+              to="/login"
               className="px-6 py-3 rounded-xl bg-[#C7A45A] hover:bg-[#b8944a] text-[#18243D] font-semibold text-sm shadow-lg transition-colors"
             >
-              Start Preparation Now (सीधे शुरू करें)
+              Start Preparation (लॉगिन करें)
             </Link>
             <a
               href="#features"
@@ -142,7 +142,7 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
           <Link
-            to="/app/tests"
+            to="/login"
             className="shrink-0 px-5 py-2.5 rounded-xl bg-[#18243D] text-white text-xs font-semibold hover:bg-[#0A1F44]"
           >
             Attempt Test 1
