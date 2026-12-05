@@ -117,9 +117,9 @@ export const ExamRunnerPage: React.FC = () => {
     setConsented(true);
   };
 
-  // Finalize & Submit Exam (with duplicate prevention)
+  // Finalize & Submit Exam (with duplicate prevention + server-authoritative scoring)
   const finalizeSubmission = useCallback(
-    (auto = false) => {
+    async (auto = false) => {
       if (!attempt || submittedRef.current) return;
       submittedRef.current = true;
 
@@ -131,7 +131,7 @@ export const ExamRunnerPage: React.FC = () => {
         exam.negativeMarks
       );
 
-      const finalAttempt: ExamAttemptRecord = {
+      let finalAttempt: ExamAttemptRecord = {
         ...attempt,
         submittedAt: new Date().toISOString(),
         status: auto ? 'auto_submitted' : 'submitted',
@@ -146,10 +146,27 @@ export const ExamRunnerPage: React.FC = () => {
         adminReviewDecision: 'pending',
       };
 
-      recordAttempt(finalAttempt);
       if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(finalAttempt.id)) {
-        void supabase.rpc('submit_exam_attempt', { p_attempt_id: finalAttempt.id });
+        try {
+          const { data } = await supabase.rpc('submit_exam_attempt', { p_attempt_id: finalAttempt.id });
+          const row = Array.isArray(data) ? data[0] : data;
+          if (row && typeof row.obtained_marks !== 'undefined') {
+            finalAttempt = {
+              ...finalAttempt,
+              obtainedMarks: Number(row.obtained_marks),
+              totalMarks: Number(row.total_marks),
+              correctCount: Number(row.correct_count),
+              incorrectCount: Number(row.incorrect_count),
+              unattemptedCount: Number(row.unattempted_count),
+              accuracyPct: Number(row.accuracy_pct),
+            };
+          }
+        } catch {
+          // Graceful fallback if already submitted or network offline
+        }
       }
+
+      recordAttempt(finalAttempt);
       clearActiveAttemptLocally(exam.id);
       navigate(`/app/results/${finalAttempt.id}`, { replace: true });
     },

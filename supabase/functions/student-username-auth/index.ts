@@ -73,21 +73,10 @@ Deno.serve(async (req: Request) => {
     };
 
     const recordFailure = async (scopeKey: string) => {
-      const { data } = await adminDb
-        .from('login_rate_limits')
-        .select('failed_attempts')
-        .eq('scope_key', scopeKey)
-        .maybeSingle();
-      const next = (data?.failed_attempts || 0) + 1;
-      const lockedUntil =
-        next >= MAX_FAILED_ATTEMPTS
-          ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000).toISOString()
-          : null;
-      await adminDb.from('login_rate_limits').upsert({
-        scope_key: scopeKey,
-        failed_attempts: next,
-        first_failed_at: new Date().toISOString(),
-        locked_until: lockedUntil,
+      await adminDb.rpc('record_login_failure', {
+        p_scope_key: scopeKey,
+        p_max_attempts: MAX_FAILED_ATTEMPTS,
+        p_lockout_minutes: LOCKOUT_MINUTES,
       });
     };
 
@@ -140,19 +129,38 @@ Deno.serve(async (req: Request) => {
       }
 
       const uid = created.user.id;
-      await adminDb.from('student_usernames').insert({
+      const { error: unameErr } = await adminDb.from('student_usernames').insert({
         username_normalized: username,
         display_username: displayUsername,
         user_id: uid,
       });
 
-      await adminDb.from('profiles').upsert({
+      if (unameErr) {
+        // Safely roll back ONLY the newly created Auth user to prevent orphans
+        await adminDb.auth.admin.deleteUser(uid);
+        const isDuplicate = unameErr.code === '23505' || /duplicate/i.test(unameErr.message);
+        return json(
+          {
+            ok: false,
+            error: isDuplicate
+              ? 'This username is already taken. Please choose another.'
+              : 'Could not complete student registration.',
+          },
+          isDuplicate ? 409 : 500
+        );
+      }
+
+      const { error: profErr } = await adminDb.from('profiles').upsert({
         id: uid,
         full_name: fullName,
         email: syntheticEmail,
         is_active: true,
         approval_status: 'approved',
       });
+      if (profErr) {
+        await adminDb.auth.admin.deleteUser(uid);
+        return json({ ok: false, error: 'Could not initialize student profile.' }, 500);
+      }
 
       await adminDb.from('student_profiles').upsert({ student_id: uid });
       await adminDb.from('user_roles').upsert({ user_id: uid, role: 'student' });

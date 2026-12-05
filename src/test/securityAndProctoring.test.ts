@@ -3,6 +3,9 @@ import { render, screen } from '@testing-library/react';
 import { HashRouter } from 'react-router-dom';
 import rlsSql from '../../supabase/migrations/002_rls_policies.sql?raw';
 import usernameAuthSql from '../../supabase/migrations/011_username_auth_and_audit.sql?raw';
+import hardeningSql from '../../supabase/migrations/012_atomic_rate_limit_and_idempotent_submit.sql?raw';
+import usernameEdgeFn from '../../supabase/functions/student-username-auth/index.ts?raw';
+import examRunnerSrc from '../pages/student/ExamRunnerPage.tsx?raw';
 import { describe, expect, it } from 'vitest';
 import { AppProvider } from '../context/AppContext';
 import {
@@ -174,5 +177,29 @@ describe('Security, Authentication & Proctoring Verification', () => {
       expect(supabase).toBeNull();
       expect(getSupabaseConfigDiagnostic()).toMatch(/Authentication service is not configured/);
     }
+  });
+
+  it('prevents concurrent duplicate signup orphans and enforces atomic login rate limiting', () => {
+    expect(usernameEdgeFn).toContain('adminDb.auth.admin.deleteUser(uid)');
+    expect(usernameEdgeFn).toContain("unameErr.code === '23505'");
+    expect(usernameEdgeFn).toContain("adminDb.rpc('record_login_failure'");
+    expect(usernameEdgeFn).not.toContain("from('login_rate_limits')\n        .select('failed_attempts')");
+
+    expect(hardeningSql).toContain('CREATE OR REPLACE FUNCTION public.record_login_failure');
+    expect(hardeningSql).toContain('ON CONFLICT (scope_key) DO UPDATE');
+    expect(hardeningSql).toContain('REVOKE ALL ON FUNCTION public.record_login_failure(TEXT, INTEGER, INTEGER) FROM PUBLIC');
+    expect(hardeningSql).toContain('GRANT EXECUTE ON FUNCTION public.record_login_failure(TEXT, INTEGER, INTEGER) TO service_role');
+  });
+
+  it('enforces row-locked idempotent exam submission and ownership checks', () => {
+    expect(hardeningSql).toContain('CREATE OR REPLACE FUNCTION public.submit_exam_attempt(p_attempt_id UUID)');
+    expect(hardeningSql).toContain('WHERE id = p_attempt_id AND student_id = auth.uid()');
+    expect(hardeningSql).toContain('FOR UPDATE');
+    expect(hardeningSql).toContain("IF v_attempt.status <> 'in_progress' THEN");
+    expect(hardeningSql).toContain('REVOKE ALL ON FUNCTION public.submit_exam_attempt(UUID) FROM PUBLIC');
+    expect(hardeningSql).toContain('GRANT EXECUTE ON FUNCTION public.submit_exam_attempt(UUID) TO authenticated, service_role');
+
+    expect(examRunnerSrc).toContain('if (!attempt || submittedRef.current) return;');
+    expect(examRunnerSrc).toContain("supabase.rpc('submit_exam_attempt'");
   });
 });
