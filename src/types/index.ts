@@ -172,12 +172,19 @@ export interface StudentResponseRecord {
 export type ProctoringEventType =
   | 'visibility_hidden'
   | 'tab_switch'
+  | 'window_blur'
+  | 'window_focus'
   | 'fullscreen_exit'
   | 'camera_lost'
   | 'no_face'
+  | 'face_left_frame'
   | 'multiple_faces'
+  | 'audio_activity'
+  | 'mic_unavailable'
   | 'network_offline'
   | 'network_restored';
+
+export type RiskLevel = 'Normal' | 'Needs Review' | 'High Suspicion';
 
 export interface ProctoringEvent {
   id: string;
@@ -209,6 +216,9 @@ export interface ExamAttemptRecord {
   unattemptedCount: number;
   accuracyPct: number;
   activeTimeSeconds: number;
+  riskLevel?: RiskLevel;
+  adminReviewDecision?: 'pending' | 'cleared' | 'flagged';
+  adminReviewNote?: string;
 }
 
 export interface StudyMaterial {

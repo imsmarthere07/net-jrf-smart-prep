@@ -29,9 +29,9 @@ import {
 } from '../types';
 
 export const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
-  studentId: 'student-001',
+  studentId: '',
   fullName: '',
-  email: 'student@netjrf.academy',
+  email: '',
   college: '',
   university: '',
   graduationDegree: '',
@@ -57,17 +57,11 @@ export const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
   role: 'student',
 };
 
-const DEFAULT_ADMIN_PROFILE: StudentAcademicProfile = {
-  ...DEFAULT_STUDENT_PROFILE,
-  studentId: 'admin-001',
-  fullName: 'Academy Administrator',
-  email: 'admin@netjrf.academy',
-  role: 'admin',
-};
-
 interface AppContextValue {
   user: StudentAcademicProfile | null;
+  authLoading: boolean;
   isAuthenticated: boolean;
+  isRecoveryMode: boolean;
   isOnline: boolean;
   supabaseReady: boolean;
   registrationMode: 'invite_only' | 'admin_approval';
@@ -76,12 +70,15 @@ interface AppContextValue {
   toggleStudentActive: (studentId: string) => void;
   approveStudent: (studentId: string) => void;
   rejectStudent: (studentId: string) => void;
-  login: (email: string, password: string, roleHint?: UserRole) => Promise<{ ok: boolean; error?: string }>;
-  register: (params: { fullName: string; email: string; password: string; inviteCode?: string }) => Promise<{ ok: boolean; message: string }>;
+  login: (email: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string }>;
+  register: (params: { fullName?: string; email: string; password: string; acceptedPolicies: boolean }) => Promise<{ ok: boolean; message: string }>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
+  updatePassword: (newPassword: string) => Promise<{ ok: boolean; message: string }>;
   logout: () => Promise<void>;
   updateProfile: (patch: Partial<StudentAcademicProfile>) => void;
   attempts: ExamAttemptRecord[];
   recordAttempt: (attempt: ExamAttemptRecord) => void;
+  updateAttemptReviewDecision: (attemptId: string, decision: 'pending' | 'cleared' | 'flagged', note?: string) => void;
   questions: ExamQuestion[];
   addQuestions: (newQs: ExamQuestion[]) => void;
   updateQuestion: (questionId: string, patch: Partial<ExamQuestion>) => void;
@@ -121,7 +118,6 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const STORAGE_KEYS = {
-  SESSION_USER: 'netjrf_session_user',
   PROFILE: 'netjrf_student_profile',
   STUDENTS: 'netjrf_managed_students',
   REG_MODE: 'netjrf_reg_mode',
@@ -174,20 +170,17 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<StudentAcademicProfile | null>(() => {
-    const saved = readJson<StudentAcademicProfile | null>(STORAGE_KEYS.SESSION_USER, null);
-    return saved ? sanitizeUnauthorizedDefaults(saved) : null;
-  });
+  const [user, setUser] = useState<StudentAcademicProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(isSupabaseConfigured && supabase));
+  const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [registrationMode, setRegistrationModeState] = useState<'invite_only' | 'admin_approval'>(() =>
     readJson(STORAGE_KEYS.REG_MODE, 'invite_only')
   );
   const [managedStudents, setManagedStudents] = useState<StudentAcademicProfile[]>(() =>
-    readJson(STORAGE_KEYS.STUDENTS, [DEFAULT_STUDENT_PROFILE]).map(sanitizeUnauthorizedDefaults)
+    readJson<StudentAcademicProfile[]>(STORAGE_KEYS.STUDENTS, []).map(sanitizeUnauthorizedDefaults)
   );
-  const [attempts, setAttempts] = useState<ExamAttemptRecord[]>(() =>
-    user ? loadCompletedAttempts(user.studentId) : []
-  );
+  const [attempts, setAttempts] = useState<ExamAttemptRecord[]>([]);
   const [customQuestions, setCustomQuestions] = useState<ExamQuestion[]>(() =>
     readJson(STORAGE_KEYS.CUSTOM_QS, [])
   );
@@ -225,29 +218,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     readJson(STORAGE_KEYS.EXAM_DATE, '2026-06-15')
   );
   const [studyTasks, setStudyTasks] = useState<StudyTask[]>(() =>
-    readJson(STORAGE_KEYS.TASKS, [
-      {
-        id: 'task-init-1',
-        studentId: 'student-001',
-        paperType: 'paper_1',
-        unitNumber: 1,
-        title: 'Paper 1: शिक्षण के स्तर (Memory, Understanding, Reflective) नोट्स पढ़ें',
-        scheduledDate: new Date().toISOString().slice(0, 10),
-        estimatedMinutes: 45,
-        isCompleted: false,
-      },
-      {
-        id: 'task-init-2',
-        studentId: 'student-001',
-        paperType: 'paper_2',
-        unitNumber: 1,
-        title: 'Paper 2: जॉन रॉल्स (Justice as Fairness) और बर्लिन की स्वतंत्रता का अभ्यास करें',
-        scheduledDate: new Date().toISOString().slice(0, 10),
-        estimatedMinutes: 60,
-        isCompleted: false,
-      },
-    ])
+    readJson(STORAGE_KEYS.TASKS, [])
   );
+
+  // Hydrate authenticated user strictly from Supabase Auth session (never localStorage or hardcoded defaults)
+  useEffect(() => {
+    // Clean up any legacy insecure session cache key
+    try {
+      localStorage.removeItem('netjrf_session_user');
+    } catch {
+      // ignore
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    const hydrateUser = async (uid: string, email: string) => {
+      const dbProfile = await fetchStudentProfileFromDB(uid);
+      // Verify role strictly from server-side DB; default to 'student'
+      const verifiedRole: UserRole = dbProfile?.role === 'admin' ? 'admin' : 'student';
+      const profile: StudentAcademicProfile = sanitizeUnauthorizedDefaults({
+        ...DEFAULT_STUDENT_PROFILE,
+        ...(dbProfile || {}),
+        studentId: uid,
+        email,
+        role: verifiedRole,
+      });
+      if (mounted) {
+        setUser(profile);
+        setAuthLoading(false);
+      }
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      const sessionUser = data.session?.user;
+      if (sessionUser) {
+        void hydrateUser(sessionUser.id, sessionUser.email || '');
+      } else if (mounted) {
+        setUser(null);
+        setAuthLoading(false);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecoveryMode(true);
+      }
+      if (session?.user) {
+        void hydrateUser(session.user.id, session.user.email || '');
+      } else if (mounted) {
+        setUser(null);
+        setAuthLoading(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -261,7 +294,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (user?.studentId) {
       setAttempts(loadCompletedAttempts(user.studentId));
     } else {
       setAttempts([]);
@@ -281,105 +314,145 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login = async (
     email: string,
     password: string,
-    roleHint?: UserRole
+    expectedRole?: UserRole
   ): Promise<{ ok: boolean; error?: string }> => {
-    if (!email.trim() || !password.trim()) {
-      return { ok: false, error: 'कृपया ईमेल और पासवर्ड दर्ज करें (Please enter email and password).' };
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      return { ok: false, error: 'कृपया अपना ईमेल और पासवर्ड दर्ज करें (Please enter email and password).' };
     }
 
-    if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (!error && data.user) {
-        const dbProfile = await fetchStudentProfileFromDB(data.user.id);
-        const role: UserRole = dbProfile?.role || (roleHint === 'admin' ? 'admin' : 'student');
-        if (roleHint === 'admin' && role !== 'admin') {
-          await supabase.auth.signOut();
-          return { ok: false, error: 'Access denied: Administrator role required in database.' };
-        }
-        const profile: StudentAcademicProfile = {
-          ...(role === 'admin' ? DEFAULT_ADMIN_PROFILE : DEFAULT_STUDENT_PROFILE),
-          ...(dbProfile || {}),
-          studentId: data.user.id,
-          email: data.user.email || email,
-          role,
-        };
-        setUser(profile);
-        localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(profile));
-        void logAuditEvent(profile.studentId, 'USER_LOGIN', 'auth', profile.studentId);
-        return { ok: true };
-      }
-      // If Supabase is configured and login failed, return explicit error
-      if (error && !error.message.toLowerCase().includes('fetch')) {
-        return { ok: false, error: error.message };
-      }
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        ok: false,
+        error: 'Authentication service is not configured. Please configure Supabase Auth.',
+      };
     }
 
-    // Local Sandbox Auth fallback
-    const isAdmin = roleHint === 'admin';
-    if (isAdmin) {
-      setUser({ ...DEFAULT_ADMIN_PROFILE, email });
-      localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify({ ...DEFAULT_ADMIN_PROFILE, email }));
-      return { ok: true };
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+
+    if (error || !data.user) {
+      return { ok: false, error: error?.message || 'Invalid email or password.' };
     }
 
-    const found = managedStudents.find((s) => s.email.toLowerCase() === email.toLowerCase());
-    if (found && (!found.isActive || found.approvalStatus === 'deactivated')) {
-      return { ok: false, error: 'यह खाता निष्क्रिय है। कृपया व्यवस्थापक (Admin) से संपर्क करें।' };
+    const dbProfile = await fetchStudentProfileFromDB(data.user.id);
+    const verifiedRole: UserRole = dbProfile?.role === 'admin' ? 'admin' : 'student';
+
+    if (expectedRole === 'admin' && verifiedRole !== 'admin') {
+      await supabase.auth.signOut();
+      return {
+        ok: false,
+        error: 'Access Denied: This account does not have Administrator privileges.',
+      };
     }
-    const studentProfile = sanitizeUnauthorizedDefaults(
-      found || readJson<StudentAcademicProfile>(STORAGE_KEYS.PROFILE, DEFAULT_STUDENT_PROFILE)
-    );
-    const loggedIn = { ...studentProfile, email };
-    setUser(loggedIn);
-    localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(loggedIn));
+
+    if (dbProfile && (dbProfile.isActive === false || dbProfile.approvalStatus === 'deactivated')) {
+      await supabase.auth.signOut();
+      return {
+        ok: false,
+        error: 'This account is deactivated. Please contact the administrator.',
+      };
+    }
+
+    const profile: StudentAcademicProfile = sanitizeUnauthorizedDefaults({
+      ...DEFAULT_STUDENT_PROFILE,
+      ...(dbProfile || {}),
+      studentId: data.user.id,
+      email: data.user.email || cleanEmail,
+      role: verifiedRole,
+    });
+
+    setUser(profile);
+    void logAuditEvent(profile.studentId, 'USER_LOGIN', 'auth', profile.studentId, {
+      role: verifiedRole,
+    });
     return { ok: true };
   };
 
   const register = async (params: {
-    fullName: string;
+    fullName?: string;
     email: string;
     password: string;
-    inviteCode?: string;
+    acceptedPolicies: boolean;
   }): Promise<{ ok: boolean; message: string }> => {
-    if (registrationMode === 'invite_only' && params.inviteCode?.trim() !== 'NETJRF2026') {
+    if (!params.acceptedPolicies) {
       return {
         ok: false,
-        message: 'पंजीकरण वर्तमान में केवल आमंत्रण (Invite-Only) द्वारा है। वैध आमंत्रण कोड आवश्यक है।',
+        message: 'Please accept the Privacy Policy and Terms & Conditions to create an account.',
       };
     }
-
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.signUp({
-        email: params.email,
-        password: params.password,
-        options: { data: { full_name: params.fullName } },
-      });
-      if (error) return { ok: false, message: error.message };
+    if (params.password.length < 8) {
       return {
-        ok: true,
-        message: 'खाता बनाया गया। कृपया अपने ईमेल की पुष्टि करें या एडमिन स्वीकृति की प्रतीक्षा करें।',
+        ok: false,
+        message: 'Password must be at least 8 characters long.',
+      };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        ok: false,
+        message: 'Authentication service is not configured.',
       };
     }
 
-    const newStudent: StudentAcademicProfile = {
-      ...DEFAULT_STUDENT_PROFILE,
-      studentId: `student-${Date.now()}`,
-      fullName: params.fullName,
-      email: params.email,
-      isActive: registrationMode === 'invite_only',
-      approvalStatus: registrationMode === 'invite_only' ? 'approved' : 'pending',
-    };
-    const updated = [...managedStudents, newStudent];
-    setManagedStudents(updated);
-    localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(updated));
+    const redirectTo = `${window.location.origin}${window.location.pathname}#/login`;
+    const { data, error } = await supabase.auth.signUp({
+      email: params.email.trim(),
+      password: params.password,
+      options: {
+        emailRedirectTo: redirectTo,
+        data: { full_name: params.fullName?.trim() || '' },
+      },
+    });
+
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+
+    // Supabase returns empty identities if email already exists when confirmation is enabled
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
+      return {
+        ok: false,
+        message: 'An account with this email already exists. Please sign in or reset your password.',
+      };
+    }
 
     return {
       ok: true,
       message:
-        registrationMode === 'admin_approval'
-          ? 'पंजीकरण अनुरोध भेजा गया। एडमिन अनुमोदन के बाद आप लॉगिन कर सकेंगे।'
-          : 'पंजीकरण सफल! अब आप लॉगिन कर सकते हैं।',
+        'Verification email sent! Please check your inbox and verify your email address before signing in.',
     };
+  };
+
+  const requestPasswordReset = async (email: string): Promise<{ ok: boolean; message: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, message: 'Authentication service is not configured.' };
+    }
+    const redirectTo = `${window.location.origin}${window.location.pathname}#/reset-password`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    return {
+      ok: true,
+      message: 'Password recovery link sent! Please check your registered email inbox.',
+    };
+  };
+
+  const updatePassword = async (newPassword: string): Promise<{ ok: boolean; message: string }> => {
+    if (newPassword.length < 8) {
+      return { ok: false, message: 'New password must be at least 8 characters long.' };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, message: 'Authentication service is not configured.' };
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    setIsRecoveryMode(false);
+    return { ok: true, message: 'Password updated successfully! You can now sign in with your new password.' };
   };
 
   const logout = async () => {
@@ -387,14 +460,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await supabase.auth.signOut();
     }
     setUser(null);
-    localStorage.removeItem(STORAGE_KEYS.SESSION_USER);
+    setIsRecoveryMode(false);
   };
 
   const updateProfile = (patch: Partial<StudentAcademicProfile>) => {
     if (!user) return;
-    const updated = { ...user, ...patch };
+    // Never allow client-side role self-promotion
+    const { role: _ignoredRole, ...safePatch } = patch;
+    const updated = { ...user, ...safePatch };
     setUser(updated);
-    localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(updated));
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(updated));
     void syncStudentProfileToDB(updated);
     setManagedStudents((prev) => {
@@ -405,6 +479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleStudentActive = (studentId: string) => {
+    if (user?.role !== 'admin') return;
     setManagedStudents((prev) => {
       const next = prev.map((s) =>
         s.studentId === studentId
@@ -421,6 +496,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const approveStudent = (studentId: string) => {
+    if (user?.role !== 'admin') return;
     setManagedStudents((prev) => {
       const next = prev.map((s) =>
         s.studentId === studentId ? { ...s, isActive: true, approvalStatus: 'approved' as const } : s
@@ -431,6 +507,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const rejectStudent = (studentId: string) => {
+    if (user?.role !== 'admin') return;
     setManagedStudents((prev) => {
       const next = prev.map((s) =>
         s.studentId === studentId ? { ...s, isActive: false, approvalStatus: 'deactivated' as const } : s
@@ -447,7 +524,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void logAuditEvent(attempt.studentId, 'EXAM_SUBMITTED', 'exam_attempts', attempt.id, {
       obtainedMarks: attempt.obtainedMarks,
       totalMarks: attempt.totalMarks,
+      riskLevel: attempt.riskLevel,
     });
+  };
+
+  const updateAttemptReviewDecision = (
+    attemptId: string,
+    decision: 'pending' | 'cleared' | 'flagged',
+    note?: string
+  ) => {
+    if (user?.role !== 'admin') return;
+    setAttempts((prev) =>
+      prev.map((a) => {
+        if (a.id !== attemptId) return a;
+        const updated = { ...a, adminReviewDecision: decision, adminReviewNote: note };
+        saveCompletedAttempt(updated);
+        return updated;
+      })
+    );
   };
 
   const mergedQuestions: ExamQuestion[] = [...TEST_1_ALL_QUESTIONS, ...customQuestions]
@@ -455,6 +549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     .map((q) => (editedQuestions[q.id] ? { ...q, ...editedQuestions[q.id] } : q));
 
   const addQuestions = (newQs: ExamQuestion[]) => {
+    if (user?.role !== 'admin') return;
     setCustomQuestions((prev) => {
       const next = [...prev, ...newQs];
       localStorage.setItem(STORAGE_KEYS.CUSTOM_QS, JSON.stringify(next));
@@ -463,6 +558,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateQuestion = (questionId: string, patch: Partial<ExamQuestion>) => {
+    if (user?.role !== 'admin') return;
     setEditedQuestions((prev) => {
       const next = { ...prev, [questionId]: { ...(prev[questionId] || {}), ...patch } };
       localStorage.setItem(STORAGE_KEYS.EDITED_QS, JSON.stringify(next));
@@ -471,6 +567,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteQuestion = (questionId: string) => {
+    if (user?.role !== 'admin') return;
     setDeletedQuestionIds((prev) => {
       const next = [...prev, questionId];
       localStorage.setItem(STORAGE_KEYS.DELETED_QS, JSON.stringify(next));
@@ -495,6 +592,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addExam = (exam: ExamConfig) => {
+    if (user?.role !== 'admin') return;
     setCustomExams((prev) => {
       const next = [...prev, exam];
       localStorage.setItem(STORAGE_KEYS.CUSTOM_EXAMS, JSON.stringify(next));
@@ -503,6 +601,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateExam = (examId: string, patch: Partial<ExamConfig>) => {
+    if (user?.role !== 'admin') return;
     setEditedExams((prev) => {
       const next = { ...prev, [examId]: { ...(prev[examId] || {}), ...patch } };
       localStorage.setItem(STORAGE_KEYS.EDITED_EXAMS, JSON.stringify(next));
@@ -511,6 +610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addStudyMaterial = (mat: StudyMaterial) => {
+    if (user?.role !== 'admin') return;
     setStudyMaterials((prev) => {
       const next = [mat, ...prev];
       localStorage.setItem(STORAGE_KEYS.MATERIALS, JSON.stringify(next));
@@ -520,6 +620,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStudyMaterial = (id: string, patch: Partial<StudyMaterial>) => {
+    if (user?.role !== 'admin') return;
     setStudyMaterials((prev) => {
       const next = prev.map((m) => {
         if (m.id !== id) return m;
@@ -533,6 +634,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteStudyMaterial = (id: string) => {
+    if (user?.role !== 'admin') return;
     setStudyMaterials((prev) => {
       const target = prev.find((m) => m.id === id);
       if (target) void deleteStudyMaterialFromDB(id, target.storagePath);
@@ -543,6 +645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleArchiveMaterial = (id: string) => {
+    if (user?.role !== 'admin') return;
     setStudyMaterials((prev) => {
       const next = prev.map((m) => (m.id === id ? { ...m, isArchived: !m.isArchived } : m));
       localStorage.setItem(STORAGE_KEYS.MATERIALS, JSON.stringify(next));
@@ -607,6 +710,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addVideo = (video: VideoResource) => {
+    if (user?.role !== 'admin') return;
     setVideos((prev) => {
       const next = [video, ...prev];
       localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
@@ -616,6 +720,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateVideo = (id: string, patch: Partial<VideoResource>) => {
+    if (user?.role !== 'admin') return;
     setVideos((prev) => {
       const next = prev.map((v) => {
         if (v.id !== id) return v;
@@ -629,6 +734,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteVideo = (id: string) => {
+    if (user?.role !== 'admin') return;
     setVideos((prev) => {
       const next = prev.filter((v) => v.id !== id);
       localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
@@ -638,6 +744,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addMotivation = (mot: DailyMotivation) => {
+    if (user?.role !== 'admin') return;
     setMotivations((prev) => {
       const next = [mot, ...prev];
       localStorage.setItem(STORAGE_KEYS.MOTIVATIONS, JSON.stringify(next));
@@ -647,6 +754,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteMotivation = (id: string) => {
+    if (user?.role !== 'admin') return;
     setMotivations((prev) => {
       const next = prev.filter((m) => m.id !== id);
       localStorage.setItem(STORAGE_KEYS.MOTIVATIONS, JSON.stringify(next));
@@ -655,6 +763,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const togglePublishMotivation = (id: string) => {
+    if (user?.role !== 'admin') return;
     setMotivations((prev) => {
       const next = prev.map((m) => {
         if (m.id !== id) return m;
@@ -690,7 +799,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         user,
+        authLoading,
         isAuthenticated: Boolean(user),
+        isRecoveryMode,
         isOnline,
         supabaseReady: isSupabaseConfigured,
         registrationMode,
@@ -701,10 +812,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectStudent,
         login,
         register,
+        requestPasswordReset,
+        updatePassword,
         logout,
         updateProfile,
         attempts,
         recordAttempt,
+        updateAttemptReviewDecision,
         questions: mergedQuestions,
         addQuestions,
         updateQuestion,
@@ -725,7 +839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCompleteMaterial,
         completedTopicIds,
         toggleTopicComplete,
-        studyTasks: studyTasks.filter((t) => !user || t.studentId === user.studentId || t.studentId === 'student-001'),
+        studyTasks: studyTasks.filter((t) => !user || t.studentId === user.studentId),
         addStudyTask,
         toggleStudyTask,
         videos,

@@ -22,8 +22,10 @@ import {
 } from '../../lib/examEngine';
 import {
   attachBrowserActivityListeners,
+  computeRiskLevel,
   PROCTORING_CONSENT_TEXT_EN,
   PROCTORING_LIMITATIONS_TEXT_HI,
+  startOnDeviceAudioMonitor,
   startOnDeviceFaceMonitor,
 } from '../../lib/proctoring';
 import {
@@ -55,6 +57,7 @@ export const ExamRunnerPage: React.FC = () => {
 
   const [consented, setConsented] = useState(false);
   const [enableCamera, setEnableCamera] = useState(false);
+  const [enableMic, setEnableMic] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
 
   const [attempt, setAttempt] = useState<ExamAttemptRecord | null>(null);
@@ -138,6 +141,8 @@ export const ExamRunnerPage: React.FC = () => {
         unattemptedCount: score.unattemptedCount,
         accuracyPct: score.accuracyPct,
         activeTimeSeconds: score.totalActiveSeconds,
+        riskLevel: computeRiskLevel(attempt.proctoringEvents),
+        adminReviewDecision: 'pending',
       };
 
       recordAttempt(finalAttempt);
@@ -262,11 +267,22 @@ export const ExamRunnerPage: React.FC = () => {
       });
     }
 
+    let stopMic: (() => void) | null = null;
+    if (enableMic) {
+      startOnDeviceAudioMonitor(attempt.id, user.studentId, {
+        onEvent,
+        onWarning,
+      }).then((cleanup) => {
+        stopMic = cleanup;
+      });
+    }
+
     return () => {
       detachBrowser();
       stopCamera?.();
+      stopMic?.();
     };
-  }, [consented, attempt?.id, enableCamera, user?.studentId]);
+  }, [consented, attempt?.id, enableCamera, enableMic, user?.studentId]);
 
   const updateResponse = (selectedOption: 'A' | 'B' | 'C' | 'D' | null, status: QuestionStatus) => {
     if (!attempt || !currentQuestion) return;
@@ -337,7 +353,16 @@ export const ExamRunnerPage: React.FC = () => {
               onChange={(e) => setEnableCamera(e.target.checked)}
             />
             <Camera className="w-4 h-4 text-[#0A1F44]" />
-            <span>Enable optional on-device camera presence check (MediaPipe)</span>
+            <span>Enable optional on-device camera presence check (no video recorded)</span>
+          </label>
+
+          <label className="flex items-center gap-2.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enableMic}
+              onChange={(e) => setEnableMic(e.target.checked)}
+            />
+            <span>Enable optional on-device ambient audio-activity check (no audio recorded)</span>
           </label>
 
           <label className="flex items-start gap-2.5 text-xs cursor-pointer font-medium">

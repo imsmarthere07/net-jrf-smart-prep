@@ -18,7 +18,14 @@ import { StudentDashboard } from './pages/student/StudentDashboard';
 import { YouTubeHubPage } from './pages/student/YouTubeHubPage';
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useApp();
+  const { isAuthenticated, authLoading } = useApp();
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center text-xs font-semibold text-[#18243D]">
+        Verifying secure session...
+      </div>
+    );
+  }
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
