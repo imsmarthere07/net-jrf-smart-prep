@@ -11,6 +11,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { MarkdownRenderer } from '../../components/ui/MarkdownRenderer';
 import { useApp } from '../../context/AppContext';
 import {
   ChatMessage,
@@ -32,77 +33,6 @@ const SUGGESTED_PROMPTS = [
   'Flashcards banao.',
   'Thoda motivation do.',
 ];
-
-const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
-  const lines = content.split('\n');
-  const tableRows: string[][] = [];
-  const elements: React.ReactNode[] = [];
-
-  const flushTable = (keyPrefix: string) => {
-    if (tableRows.length < 2) return;
-    const headers = tableRows[0];
-    const body = tableRows.slice(2);
-    elements.push(
-      <div key={`${keyPrefix}-tbl`} className="overflow-x-auto my-2 rounded-xl border border-[#18243D]/15">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-[#18243D] text-white">
-            <tr>
-              {headers.map((h, i) => (
-                <th key={i} className="px-3 py-2 font-semibold">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {body.map((r, ri) => (
-              <tr key={ri} className="border-b last:border-0 bg-white">
-                {r.map((c, ci) => (
-                  <td key={ci} className="px-3 py-2">{c}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-    tableRows.length = 0;
-  };
-
-  lines.forEach((line, idx) => {
-    if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
-      const cells = line
-        .trim()
-        .slice(1, -1)
-        .split('|')
-        .map((c) => c.trim());
-      tableRows.push(cells);
-      return;
-    }
-    flushTable(`l-${idx}`);
-
-    const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, pIdx) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
-      }
-      if (part.startsWith('`') && part.endsWith('`')) {
-        return (
-          <code key={pIdx} className="px-1.5 py-0.5 rounded bg-[#E9E3F7]/70 text-[11px] font-mono">
-            {part.slice(1, -1)}
-          </code>
-        );
-      }
-      return part;
-    });
-
-    elements.push(
-      <div key={`p-${idx}`} className={line.trim() === '' ? 'h-2' : 'leading-relaxed'}>
-        {parts}
-      </div>
-    );
-  });
-  flushTable('end');
-
-  return <div className="space-y-0.5 text-xs sm:text-sm">{elements}</div>;
-};
 
 export const AITeacherPage: React.FC = () => {
   const { user, attempts, questions, studyMaterials, studyTasks, completedTopicIds } = useApp();
@@ -409,7 +339,10 @@ export const AITeacherPage: React.FC = () => {
                     <div className="whitespace-pre-line">{m.content}</div>
                   ) : (
                     <>
-                      <FormattedMessage content={m.content} />
+                      <MarkdownRenderer
+                        content={m.content}
+                        isStreaming={streamingMsgId === m.id}
+                      />
                       <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-1.5 border-t border-[#18243D]/10 text-[10px] text-[#18243D]/55">
                         <span>
                           {m.provider === 'openai'
