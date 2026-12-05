@@ -6,6 +6,7 @@ import {
   Bot,
   ClipboardCheck,
   FileText,
+  Flame,
   GraduationCap,
   Home,
   Layers,
@@ -15,6 +16,7 @@ import {
   User,
   WifiOff,
   X,
+  Youtube,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -25,6 +27,8 @@ const STUDENT_NAV = [
   { to: '/app/paper-2', label: 'Paper 2', icon: GraduationCap },
   { to: '/app/tests', label: 'Mock Tests', icon: ClipboardCheck },
   { to: '/app/notes', label: 'Daily Notes', icon: FileText },
+  { to: '/app/videos', label: 'YouTube Hub', icon: Youtube },
+  { to: '/app/motivation', label: 'JRF Motivation', icon: Flame },
   { to: '/app/ai-teacher', label: 'AI Teacher', icon: Bot },
   { to: '/app/performance', label: 'My Performance', icon: BarChart3 },
   { to: '/app/profile', label: 'My Profile', icon: User },

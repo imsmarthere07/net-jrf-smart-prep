@@ -11,17 +11,17 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent, roleHint?: 'student' | 'admin') => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const res = await login(email, password, roleHint);
+    const res = await login(email, password, 'student');
     setLoading(false);
     if (!res.ok) {
       setError(res.error || 'लॉगिन विफल रहा।');
       return;
     }
-    navigate(roleHint === 'admin' || email.includes('admin') ? '/admin' : '/app');
+    navigate('/app');
   };
 
   return (
@@ -37,13 +37,13 @@ export const LoginPage: React.FC = () => {
             <div className="w-12 h-12 mx-auto rounded-2xl bg-[#18243D] text-[#C7A45A] flex items-center justify-center font-heading font-bold text-lg">
               NJ
             </div>
-            <h1 className="font-heading text-xl font-bold text-[#18243D]">Student & Admin Login</h1>
+            <h1 className="font-heading text-xl font-bold text-[#18243D]">Student Login</h1>
             <p className="text-xs text-[#18243D]/65">NET/JRF Smart Academy में आपका स्वागत है</p>
           </div>
 
           {!supabaseReady && (
             <div className="p-3 rounded-xl bg-[#E9E3F7]/60 border border-[#18243D]/10 text-[11px] text-[#18243D]">
-              <strong>Local Sandbox Mode Active:</strong> Supabase `.env` कॉन्फ़िगर न होने पर भी आप नीचे दिए गए बटन से Student या Admin के रूप में पूर्ण प्लेटफ़ॉर्म का परीक्षण कर सकते हैं।
+              <strong>Local Sandbox Mode Active:</strong> आप Student के रूप में पूर्ण प्लेटफ़ॉर्म का परीक्षण कर सकते हैं।
             </div>
           )}
 
@@ -51,7 +51,7 @@ export const LoginPage: React.FC = () => {
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>
           )}
 
-          <form onSubmit={(e) => handleSubmit(e)} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-medium mb-1.5">Email Address</label>
               <div className="relative">
@@ -87,16 +87,6 @@ export const LoginPage: React.FC = () => {
             >
               {loading ? 'Signing in...' : 'Sign In as Student'}
             </button>
-
-            <button
-              type="button"
-              disabled={loading}
-              onClick={(e) => handleSubmit(e, 'admin')}
-              className="w-full py-2.5 rounded-xl bg-[#E9E3F7] hover:bg-[#dcd3f2] text-[#18243D] font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Sign In as Administrator</span>
-            </button>
           </form>
 
           <div className="flex items-center justify-between text-xs pt-2 border-t border-[#18243D]/10">
@@ -107,6 +97,98 @@ export const LoginPage: React.FC = () => {
               New Registration
             </Link>
           </div>
+          <div className="text-center">
+            <Link to="/admin/login" className="text-[11px] text-[#18243D]/55 hover:text-[#18243D] underline">
+              Administrator Portal Login →
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const AdminLoginPage: React.FC = () => {
+  const { login, supabaseReady } = useApp();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    const res = await login(email, password, 'admin');
+    setLoading(false);
+    if (!res.ok) {
+      setError(res.error || 'Administrator authentication failed.');
+      return;
+    }
+    navigate('/admin');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0A1F44] flex flex-col justify-center px-4 py-10">
+      <div className="max-w-md w-full mx-auto space-y-5">
+        <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-white/75 hover:text-white">
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Home</span>
+        </Link>
+
+        <div className="card-premium p-6 sm:p-8 space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-[#18243D] text-[#C7A45A]">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-heading text-lg font-bold text-[#18243D]">Admin Portal Login</h1>
+              <p className="text-xs text-[#18243D]/65">Authorized Administrator Access Only</p>
+            </div>
+          </div>
+
+          {!supabaseReady && (
+            <div className="p-3 rounded-xl bg-[#E9E3F7]/60 text-[11px] text-[#18243D]">
+              <strong>Sandbox Mode:</strong> Enter any admin email and password to inspect the Admin Portal. When Supabase Auth is active, role verification is enforced via <code>public.user_roles</code>.
+            </div>
+          )}
+
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-medium mb-1">Admin Email</label>
+              <input
+                type="email"
+                required
+                placeholder="admin@netjrf.academy"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Password</label>
+              <input
+                type="password"
+                required
+                placeholder="Enter password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#18243D]/15 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 rounded-xl bg-[#18243D] text-white font-semibold text-sm hover:bg-[#0A1F44]"
+            >
+              {loading ? 'Verifying...' : 'Sign In to Admin Portal'}
+            </button>
+          </form>
         </div>
       </div>
     </div>

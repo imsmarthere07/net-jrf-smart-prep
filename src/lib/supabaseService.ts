@@ -1,10 +1,12 @@
 import { isSupabaseConfigured, supabase } from './supabase';
 import {
+  DailyMotivation,
   ExamAttemptRecord,
   ProctoringEvent,
   StudentAcademicProfile,
   StudyMaterial,
   StudyTask,
+  VideoResource,
 } from '../types';
 
 export async function fetchStudentProfileFromDB(
@@ -188,11 +190,70 @@ export async function syncStudyMaterialToDB(mat: StudyMaterial): Promise<void> {
     {
       id: mat.id,
       paper_type: mat.paperType,
+      category: mat.category || 'Unit-wise notes',
+      language: mat.language || 'Both',
       title: mat.title,
       description: mat.description,
+      file_name: mat.fileName || null,
       storage_path: mat.storagePath || `inline/${mat.id}`,
       publish_date: mat.publishDate,
+      is_published: mat.isPublished ?? true,
       is_archived: mat.isArchived,
+    },
+    { onConflict: 'id' }
+  );
+}
+
+export async function deleteStudyMaterialFromDB(id: string, storagePath?: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  if (storagePath && !storagePath.startsWith('inline/')) {
+    await supabase.storage.from('study-materials').remove([storagePath]);
+  }
+  await supabase.from('study_materials').delete().eq('id', id);
+}
+
+export async function syncVideoResourceToDB(vid: VideoResource): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('video_resources').upsert(
+    {
+      id: vid.id,
+      video_id: vid.videoId,
+      youtube_url: vid.youtubeUrl,
+      title: vid.title,
+      channel_name: vid.channelName,
+      duration_text: vid.durationText || null,
+      category: vid.category,
+      paper_type: vid.paperType,
+      unit_number: vid.unitNumber,
+      topic_title: vid.topicTitle,
+      language: vid.language,
+      relevance_note: vid.relevanceNote,
+      playlist_name: vid.playlistName || null,
+      is_recommended: vid.isRecommended,
+      is_featured: vid.isFeatured,
+      is_published: vid.isPublished,
+    },
+    { onConflict: 'id' }
+  );
+}
+
+export async function deleteVideoResourceFromDB(id: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('video_resources').delete().eq('id', id);
+}
+
+export async function syncMotivationToDB(mot: DailyMotivation): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('daily_motivation').upsert(
+    {
+      id: mot.id,
+      message_hi: mot.messageHi,
+      message_en: mot.messageEn,
+      category: mot.category,
+      is_islamic_friendly: mot.isIslamicFriendly,
+      verified_reference: mot.verifiedReference || null,
+      publish_date: mot.publishDate,
+      is_published: mot.isPublished,
     },
     { onConflict: 'id' }
   );

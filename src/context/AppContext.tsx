@@ -1,16 +1,23 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { INITIAL_STUDY_MATERIALS, TEST_1_ALL_QUESTIONS, TEST_1_EXAMS } from '../data/test1Questions';
 import { loadCompletedAttempts, saveCompletedAttempt } from '../lib/examEngine';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
+  deleteStudyMaterialFromDB,
+  deleteVideoResourceFromDB,
   fetchStudentProfileFromDB,
   logAuditEvent,
   syncExamAttemptToDB,
+  syncMotivationToDB,
   syncStudentProfileToDB,
   syncStudyMaterialToDB,
   syncStudyTaskToDB,
+  syncVideoResourceToDB,
 } from '../lib/supabaseService';
+import { INITIAL_VIDEO_RESOURCES } from '../lib/youtube';
 import {
+  DailyMotivation,
   ExamAttemptRecord,
   ExamConfig,
   ExamQuestion,
@@ -18,6 +25,7 @@ import {
   StudyMaterial,
   StudyTask,
   UserRole,
+  VideoResource,
 } from '../types';
 
 const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
@@ -31,12 +39,18 @@ const DEFAULT_STUDENT_PROFILE: StudentAcademicProfile = {
   graduationPercentage: 58.4,
   pgDegree: 'M.A. Political Science',
   pgSession: '2024–2026',
-  targetExam: 'UGC NET/JRF',
+  class12Stream: 'Science',
+  class12Percentage: 76.2,
+  class10Percentage: 71.2,
+  targetExam: 'UGC NET + JRF',
   targetGoal: 'JRF',
   preferredLanguage: 'hi',
   preferredLanguages: ['Hindi', 'English', 'Hinglish'],
   learningStyle: 'Simple explanations, conceptual clarity, factual accuracy and difficult MCQ practice',
   dailyStudyTargetMinutes: 180,
+  motivationalRemindersEnabled: true,
+  islamicRemindersEnabled: true,
+  examTargetDate: '2026-06-15',
   isActive: true,
   approvalStatus: 'approved',
   role: 'student',
@@ -60,6 +74,7 @@ interface AppContextValue {
   managedStudents: StudentAcademicProfile[];
   toggleStudentActive: (studentId: string) => void;
   approveStudent: (studentId: string) => void;
+  rejectStudent: (studentId: string) => void;
   login: (email: string, password: string, roleHint?: UserRole) => Promise<{ ok: boolean; error?: string }>;
   register: (params: { fullName: string; email: string; password: string; inviteCode?: string }) => Promise<{ ok: boolean; message: string }>;
   logout: () => Promise<void>;
@@ -68,12 +83,17 @@ interface AppContextValue {
   recordAttempt: (attempt: ExamAttemptRecord) => void;
   questions: ExamQuestion[];
   addQuestions: (newQs: ExamQuestion[]) => void;
+  updateQuestion: (questionId: string, patch: Partial<ExamQuestion>) => void;
+  deleteQuestion: (questionId: string) => void;
   approveQuestionAnswer: (questionId: string, correctOption: 'A' | 'B' | 'C' | 'D', explanationHi: string) => void;
   publishQuestion: (questionId: string, published: boolean) => void;
   exams: ExamConfig[];
   addExam: (exam: ExamConfig) => void;
+  updateExam: (examId: string, patch: Partial<ExamConfig>) => void;
   studyMaterials: StudyMaterial[];
   addStudyMaterial: (mat: StudyMaterial) => void;
+  updateStudyMaterial: (id: string, patch: Partial<StudyMaterial>) => void;
+  deleteStudyMaterial: (id: string) => void;
   toggleArchiveMaterial: (id: string) => void;
   bookmarkedMaterialIds: string[];
   completedMaterialIds: string[];
@@ -84,6 +104,16 @@ interface AppContextValue {
   studyTasks: StudyTask[];
   addStudyTask: (task: Omit<StudyTask, 'id' | 'studentId'>) => void;
   toggleStudyTask: (taskId: string) => void;
+  videos: VideoResource[];
+  addVideo: (video: VideoResource) => void;
+  updateVideo: (id: string, patch: Partial<VideoResource>) => void;
+  deleteVideo: (id: string) => void;
+  motivations: DailyMotivation[];
+  addMotivation: (mot: DailyMotivation) => void;
+  deleteMotivation: (id: string) => void;
+  togglePublishMotivation: (id: string) => void;
+  examTargetDate: string;
+  setExamTargetDate: (date: string) => void;
   exportStudentData: () => void;
 }
 
@@ -99,8 +129,14 @@ const STORAGE_KEYS = {
   COMPLETED_MATS: 'netjrf_completed_materials',
   TASKS: 'netjrf_study_tasks',
   CUSTOM_QS: 'netjrf_custom_questions',
+  EDITED_QS: 'netjrf_edited_questions',
+  DELETED_QS: 'netjrf_deleted_questions',
   CUSTOM_EXAMS: 'netjrf_custom_exams',
+  EDITED_EXAMS: 'netjrf_edited_exams',
   MATERIALS: 'netjrf_study_materials',
+  VIDEOS: 'netjrf_youtube_videos',
+  MOTIVATIONS: 'netjrf_daily_motivations',
+  EXAM_DATE: 'netjrf_exam_target_date',
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -129,8 +165,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [customQuestions, setCustomQuestions] = useState<ExamQuestion[]>(() =>
     readJson(STORAGE_KEYS.CUSTOM_QS, [])
   );
+  const [editedQuestions, setEditedQuestions] = useState<Record<string, Partial<ExamQuestion>>>(() =>
+    readJson(STORAGE_KEYS.EDITED_QS, {})
+  );
+  const [deletedQuestionIds, setDeletedQuestionIds] = useState<string[]>(() =>
+    readJson(STORAGE_KEYS.DELETED_QS, [])
+  );
   const [customExams, setCustomExams] = useState<ExamConfig[]>(() =>
     readJson(STORAGE_KEYS.CUSTOM_EXAMS, [])
+  );
+  const [editedExams, setEditedExams] = useState<Record<string, Partial<ExamConfig>>>(() =>
+    readJson(STORAGE_KEYS.EDITED_EXAMS, {})
   );
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>(() =>
     readJson(STORAGE_KEYS.MATERIALS, INITIAL_STUDY_MATERIALS)
@@ -143,6 +188,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [completedTopicIds, setCompletedTopicIds] = useState<string[]>(() =>
     readJson(STORAGE_KEYS.TOPICS, [])
+  );
+  const [videos, setVideos] = useState<VideoResource[]>(() =>
+    readJson(STORAGE_KEYS.VIDEOS, INITIAL_VIDEO_RESOURCES)
+  );
+  const [motivations, setMotivations] = useState<DailyMotivation[]>(() =>
+    readJson(STORAGE_KEYS.MOTIVATIONS, INITIAL_MOTIVATIONS)
+  );
+  const [examTargetDate, setExamTargetDateState] = useState<string>(() =>
+    readJson(STORAGE_KEYS.EXAM_DATE, '2026-06-15')
   );
   const [studyTasks, setStudyTasks] = useState<StudyTask[]>(() =>
     readJson(STORAGE_KEYS.TASKS, [
@@ -193,6 +247,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(STORAGE_KEYS.REG_MODE, JSON.stringify(mode));
   };
 
+  const setExamTargetDate = (date: string) => {
+    setExamTargetDateState(date);
+    localStorage.setItem(STORAGE_KEYS.EXAM_DATE, JSON.stringify(date));
+  };
+
   const login = async (
     email: string,
     password: string,
@@ -204,30 +263,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error || !data.user) {
-        return { ok: false, error: error?.message || 'Authentication failed.' };
+      if (!error && data.user) {
+        const dbProfile = await fetchStudentProfileFromDB(data.user.id);
+        const role: UserRole = dbProfile?.role || (roleHint === 'admin' ? 'admin' : 'student');
+        if (roleHint === 'admin' && role !== 'admin') {
+          await supabase.auth.signOut();
+          return { ok: false, error: 'Access denied: Administrator role required in database.' };
+        }
+        const profile: StudentAcademicProfile = {
+          ...(role === 'admin' ? DEFAULT_ADMIN_PROFILE : DEFAULT_STUDENT_PROFILE),
+          ...(dbProfile || {}),
+          studentId: data.user.id,
+          email: data.user.email || email,
+          role,
+        };
+        setUser(profile);
+        localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(profile));
+        void logAuditEvent(profile.studentId, 'USER_LOGIN', 'auth', profile.studentId);
+        return { ok: true };
       }
-      const dbProfile = await fetchStudentProfileFromDB(data.user.id);
-      const role: UserRole =
-        dbProfile?.role || (email.toLowerCase().includes('admin') ? 'admin' : 'student');
-      const profile: StudentAcademicProfile = {
-        ...(role === 'admin' ? DEFAULT_ADMIN_PROFILE : DEFAULT_STUDENT_PROFILE),
-        ...(dbProfile || {}),
-        studentId: data.user.id,
-        email: data.user.email || email,
-        role,
-      };
-      setUser(profile);
-      localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(profile));
-      void logAuditEvent(profile.studentId, 'USER_LOGIN', 'auth', profile.studentId);
-      return { ok: true };
+      // If Supabase is configured and login failed, return explicit error
+      if (error && !error.message.toLowerCase().includes('fetch')) {
+        return { ok: false, error: error.message };
+      }
     }
 
-    // Local Sandbox Auth
-    const isAdmin = roleHint === 'admin' || email.toLowerCase().includes('admin');
+    // Local Sandbox Auth fallback
+    const isAdmin = roleHint === 'admin';
     if (isAdmin) {
-      setUser(DEFAULT_ADMIN_PROFILE);
-      localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify(DEFAULT_ADMIN_PROFILE));
+      setUser({ ...DEFAULT_ADMIN_PROFILE, email });
+      localStorage.setItem(STORAGE_KEYS.SESSION_USER, JSON.stringify({ ...DEFAULT_ADMIN_PROFILE, email }));
       return { ok: true };
     }
 
@@ -337,6 +402,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const rejectStudent = (studentId: string) => {
+    setManagedStudents((prev) => {
+      const next = prev.map((s) =>
+        s.studentId === studentId ? { ...s, isActive: false, approvalStatus: 'deactivated' as const } : s
+      );
+      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(next));
+      return next;
+    });
+  };
+
   const recordAttempt = (attempt: ExamAttemptRecord) => {
     saveCompletedAttempt(attempt);
     setAttempts((prev) => [attempt, ...prev.filter((a) => a.id !== attempt.id)]);
@@ -347,10 +422,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const mergedQuestions: ExamQuestion[] = [...TEST_1_ALL_QUESTIONS, ...customQuestions]
+    .filter((q) => !deletedQuestionIds.includes(q.id))
+    .map((q) => (editedQuestions[q.id] ? { ...q, ...editedQuestions[q.id] } : q));
+
   const addQuestions = (newQs: ExamQuestion[]) => {
     setCustomQuestions((prev) => {
       const next = [...prev, ...newQs];
       localStorage.setItem(STORAGE_KEYS.CUSTOM_QS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const updateQuestion = (questionId: string, patch: Partial<ExamQuestion>) => {
+    setEditedQuestions((prev) => {
+      const next = { ...prev, [questionId]: { ...(prev[questionId] || {}), ...patch } };
+      localStorage.setItem(STORAGE_KEYS.EDITED_QS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const deleteQuestion = (questionId: string) => {
+    setDeletedQuestionIds((prev) => {
+      const next = [...prev, questionId];
+      localStorage.setItem(STORAGE_KEYS.DELETED_QS, JSON.stringify(next));
       return next;
     });
   };
@@ -360,27 +455,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     correctOption: 'A' | 'B' | 'C' | 'D',
     explanationHi: string
   ) => {
-    setCustomQuestions((prev) => {
-      const next = prev.map((q) =>
-        q.id === questionId ? { ...q, correctOption, explanationHi, isAdminApproved: true } : q
-      );
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_QS, JSON.stringify(next));
-      return next;
-    });
+    updateQuestion(questionId, { correctOption, explanationHi, isAdminApproved: true });
   };
 
   const publishQuestion = (questionId: string, published: boolean) => {
-    setCustomQuestions((prev) => {
-      const next = prev.map((q) => (q.id === questionId ? { ...q, isPublished: published } : q));
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_QS, JSON.stringify(next));
-      return next;
-    });
+    updateQuestion(questionId, { isPublished: published });
   };
+
+  const mergedExams: ExamConfig[] = [...TEST_1_EXAMS, ...customExams].map((e) =>
+    editedExams[e.id] ? { ...e, ...editedExams[e.id] } : e
+  );
 
   const addExam = (exam: ExamConfig) => {
     setCustomExams((prev) => {
       const next = [...prev, exam];
       localStorage.setItem(STORAGE_KEYS.CUSTOM_EXAMS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const updateExam = (examId: string, patch: Partial<ExamConfig>) => {
+    setEditedExams((prev) => {
+      const next = { ...prev, [examId]: { ...(prev[examId] || {}), ...patch } };
+      localStorage.setItem(STORAGE_KEYS.EDITED_EXAMS, JSON.stringify(next));
       return next;
     });
   };
@@ -392,6 +489,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
     void syncStudyMaterialToDB(mat);
+  };
+
+  const updateStudyMaterial = (id: string, patch: Partial<StudyMaterial>) => {
+    setStudyMaterials((prev) => {
+      const next = prev.map((m) => {
+        if (m.id !== id) return m;
+        const updated = { ...m, ...patch };
+        void syncStudyMaterialToDB(updated);
+        return updated;
+      });
+      localStorage.setItem(STORAGE_KEYS.MATERIALS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const deleteStudyMaterial = (id: string) => {
+    setStudyMaterials((prev) => {
+      const target = prev.find((m) => m.id === id);
+      if (target) void deleteStudyMaterialFromDB(id, target.storagePath);
+      const next = prev.filter((m) => m.id !== id);
+      localStorage.setItem(STORAGE_KEYS.MATERIALS, JSON.stringify(next));
+      return next;
+    });
   };
 
   const toggleArchiveMaterial = (id: string) => {
@@ -458,6 +578,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const addVideo = (video: VideoResource) => {
+    setVideos((prev) => {
+      const next = [video, ...prev];
+      localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
+      return next;
+    });
+    void syncVideoResourceToDB(video);
+  };
+
+  const updateVideo = (id: string, patch: Partial<VideoResource>) => {
+    setVideos((prev) => {
+      const next = prev.map((v) => {
+        if (v.id !== id) return v;
+        const updated = { ...v, ...patch };
+        void syncVideoResourceToDB(updated);
+        return updated;
+      });
+      localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const deleteVideo = (id: string) => {
+    setVideos((prev) => {
+      const next = prev.filter((v) => v.id !== id);
+      localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
+      return next;
+    });
+    void deleteVideoResourceFromDB(id);
+  };
+
+  const addMotivation = (mot: DailyMotivation) => {
+    setMotivations((prev) => {
+      const next = [mot, ...prev];
+      localStorage.setItem(STORAGE_KEYS.MOTIVATIONS, JSON.stringify(next));
+      return next;
+    });
+    void syncMotivationToDB(mot);
+  };
+
+  const deleteMotivation = (id: string) => {
+    setMotivations((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      localStorage.setItem(STORAGE_KEYS.MOTIVATIONS, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const togglePublishMotivation = (id: string) => {
+    setMotivations((prev) => {
+      const next = prev.map((m) => {
+        if (m.id !== id) return m;
+        const updated = { ...m, isPublished: !m.isPublished };
+        void syncMotivationToDB(updated);
+        return updated;
+      });
+      localStorage.setItem(STORAGE_KEYS.MOTIVATIONS, JSON.stringify(next));
+      return next;
+    });
+  };
+
   const exportStudentData = () => {
     if (!user) return;
     const payload = {
@@ -489,20 +670,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         managedStudents,
         toggleStudentActive,
         approveStudent,
+        rejectStudent,
         login,
         register,
         logout,
         updateProfile,
         attempts,
         recordAttempt,
-        questions: [...TEST_1_ALL_QUESTIONS, ...customQuestions],
+        questions: mergedQuestions,
         addQuestions,
+        updateQuestion,
+        deleteQuestion,
         approveQuestionAnswer,
         publishQuestion,
-        exams: [...TEST_1_EXAMS, ...customExams],
+        exams: mergedExams,
         addExam,
+        updateExam,
         studyMaterials,
         addStudyMaterial,
+        updateStudyMaterial,
+        deleteStudyMaterial,
         toggleArchiveMaterial,
         bookmarkedMaterialIds,
         completedMaterialIds,
@@ -513,6 +700,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         studyTasks: studyTasks.filter((t) => !user || t.studentId === user.studentId || t.studentId === 'student-001'),
         addStudyTask,
         toggleStudyTask,
+        videos,
+        addVideo,
+        updateVideo,
+        deleteVideo,
+        motivations,
+        addMotivation,
+        deleteMotivation,
+        togglePublishMotivation,
+        examTargetDate,
+        setExamTargetDate,
         exportStudentData,
       }}
     >

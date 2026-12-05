@@ -15,6 +15,8 @@ import {
 } from '../lib/examEngine';
 import { parseQuestionsFromText } from '../lib/ocrPipeline';
 import { createProctoringEvent } from '../lib/proctoring';
+import { extractYouTubeVideoId, INITIAL_VIDEO_RESOURCES, YOUTUBE_CATEGORIES } from '../lib/youtube';
+import { INITIAL_MOTIVATIONS } from '../data/motivationData';
 import { ExamAttemptRecord, QuestionTimeLog, StudentResponseRecord } from '../types';
 
 describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
@@ -146,6 +148,16 @@ describe('UGC NET/JRF Smart Academy — Core Verification Suite', () => {
     const ev = createProctoringEvent('att-1', 'student-001', 'visibility_hidden');
     expect(ev.eventType).toBe('visibility_hidden');
     expect(ev.studentId).toBe('student-001');
+  });
+
+  it('validates YouTube video URLs, 15 categories, and verified motivation entries', () => {
+    expect(YOUTUBE_CATEGORIES).toHaveLength(15);
+    expect(extractYouTubeVideoId('https://www.youtube.com/watch?v=7tDnetB-UpI')).toBe('7tDnetB-UpI');
+    expect(extractYouTubeVideoId('https://youtu.be/TdYP5JCWt6A')).toBe('TdYP5JCWt6A');
+    expect(extractYouTubeVideoId('https://example.com/not-youtube')).toBeNull();
+    expect(extractYouTubeVideoId('bad')).toBeNull();
+    expect(INITIAL_VIDEO_RESOURCES.every((v) => v.videoId.length === 11 && v.isPublished)).toBe(true);
+    expect(INITIAL_MOTIVATIONS.length).toBeGreaterThanOrEqual(2);
   });
 
   it('renders the public LandingPage with branding and login CTA', () => {

@@ -1,6 +1,9 @@
 export type PaperType = 'paper_1' | 'paper_2';
 export type UserRole = 'student' | 'admin';
 export type PreferredLanguage = 'hi' | 'en' | 'hinglish';
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+export type QuestionLanguage = 'hi' | 'en' | 'both';
+
 export type QuestionType =
   | 'mcq'
   | 'assertion_reason'
@@ -20,6 +23,34 @@ export type QuestionStatus =
 
 export type ExamMode = 'paper_1_practice' | 'paper_2_practice' | 'full_combined' | 'unit_mock';
 
+export type MaterialCategory =
+  | 'Paper 1 notes'
+  | 'Political Science Paper 2 notes'
+  | 'Unit-wise notes'
+  | 'Topic-wise notes'
+  | 'Previous-year question papers'
+  | 'Model papers'
+  | 'Revision notes'
+  | 'Current affairs material'
+  | 'Practice worksheets';
+
+export type VideoCategory =
+  | 'Political Theory'
+  | 'Western Political Thought'
+  | 'Indian Political Thought'
+  | 'Indian Government and Politics'
+  | 'Comparative Political Analysis'
+  | 'International Relations'
+  | 'Public Administration'
+  | 'Political Institutions'
+  | 'Governance and Public Policy'
+  | 'Research Methodology'
+  | 'Paper 1 Teaching Aptitude'
+  | 'Paper 1 Research Aptitude'
+  | 'Paper 1 Communication'
+  | 'Paper 1 ICT'
+  | 'Paper 1 Higher Education';
+
 export interface StudentAcademicProfile {
   studentId: string;
   fullName: string;
@@ -31,12 +62,18 @@ export interface StudentAcademicProfile {
   graduationPercentage: number;
   pgDegree: string;
   pgSession: string;
+  class12Stream: string;
+  class12Percentage: number;
+  class10Percentage: number;
   targetExam: string;
   targetGoal: 'JRF' | 'NET' | 'Both';
   preferredLanguage: PreferredLanguage;
   preferredLanguages: string[];
   learningStyle: string;
   dailyStudyTargetMinutes: number;
+  motivationalRemindersEnabled: boolean;
+  islamicRemindersEnabled: boolean;
+  examTargetDate: string;
   isActive: boolean;
   approvalStatus: 'pending' | 'approved' | 'deactivated';
   role: UserRole;
@@ -76,6 +113,9 @@ export interface ExamQuestion {
   paperType: PaperType;
   unitNumber: number;
   unitTitleHi: string;
+  topicTitle?: string;
+  difficulty?: DifficultyLevel;
+  language?: QuestionLanguage;
   questionType: QuestionType;
   questionTextHi: string;
   questionTextEn?: string;
@@ -98,6 +138,9 @@ export interface ExamConfig {
   id: string;
   title: string;
   mode: ExamMode;
+  paperType?: PaperType | 'both';
+  unitNumbers?: number[];
+  selectedQuestionIds?: string[];
   totalQuestions: number;
   totalMarks: number;
   marksPerQuestion: number;
@@ -106,7 +149,9 @@ export interface ExamConfig {
   proctoringEnabled: boolean;
   questionStart: number;
   questionEnd: number;
+  scheduledAt?: string;
   isPublished: boolean;
+  isArchived?: boolean;
 }
 
 export interface QuestionTimeLog {
@@ -170,12 +215,16 @@ export interface StudyMaterial {
   paperType: PaperType;
   unitNumber: number;
   topicTitle: string;
+  category?: MaterialCategory;
+  language?: 'Hindi' | 'English' | 'Both';
   title: string;
   description: string;
   contentHi: string;
   contentEn?: string;
+  fileName?: string;
   storagePath?: string;
   publishDate: string;
+  isPublished?: boolean;
   isArchived: boolean;
   bookmarked?: boolean;
   completed?: boolean;
@@ -191,4 +240,35 @@ export interface StudyTask {
   estimatedMinutes: number;
   isCompleted: boolean;
   completedAt?: string;
+}
+
+export interface VideoResource {
+  id: string;
+  videoId: string;
+  youtubeUrl: string;
+  title: string;
+  channelName: string;
+  durationText?: string;
+  category: VideoCategory;
+  paperType: PaperType;
+  unitNumber: number;
+  topicTitle: string;
+  language: 'Hindi' | 'English' | 'Both';
+  relevanceNote: string;
+  playlistName?: string;
+  isRecommended: boolean;
+  isFeatured: boolean;
+  isPublished: boolean;
+  createdAt: string;
+}
+
+export interface DailyMotivation {
+  id: string;
+  messageHi: string;
+  messageEn: string;
+  category: 'discipline' | 'consistency' | 'patience' | 'islamic_friendly';
+  isIslamicFriendly: boolean;
+  verifiedReference?: string;
+  publishDate: string;
+  isPublished: boolean;
 }

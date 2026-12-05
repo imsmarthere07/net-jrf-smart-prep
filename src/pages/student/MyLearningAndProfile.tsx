@@ -132,6 +132,8 @@ export const MyProfilePage: React.FC = () => {
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(user?.preferredLanguage || 'hi');
   const [dailyTarget, setDailyTarget] = useState(user?.dailyStudyTargetMinutes || 180);
+  const [motEnabled, setMotEnabled] = useState(user?.motivationalRemindersEnabled !== false);
+  const [islamicEnabled, setIslamicEnabled] = useState(user?.islamicRemindersEnabled !== false);
   const [saved, setSaved] = useState(false);
 
   if (!user) return null;
@@ -142,6 +144,8 @@ export const MyProfilePage: React.FC = () => {
       fullName: fullName.trim(),
       preferredLanguage,
       dailyStudyTargetMinutes: dailyTarget,
+      motivationalRemindersEnabled: motEnabled,
+      islamicRemindersEnabled: islamicEnabled,
     });
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
@@ -217,6 +221,24 @@ export const MyProfilePage: React.FC = () => {
             />
           </div>
           <div>
+            <label className="block text-xs font-medium mb-1">Class 12</label>
+            <input
+              type="text"
+              readOnly
+              value={`${user.class12Stream || 'Science'} — ${user.class12Percentage ?? 76.2}%`}
+              className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10 text-[#18243D]/75"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Class 10</label>
+            <input
+              type="text"
+              readOnly
+              value={`${user.class10Percentage ?? 71.2}%`}
+              className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#18243D]/10 text-[#18243D]/75"
+            />
+          </div>
+          <div>
             <label className="block text-xs font-medium mb-1">Examination & Target</label>
             <input
               type="text"
@@ -238,8 +260,18 @@ export const MyProfilePage: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-[#E9E3F7]/40 text-xs">
-          <strong>Learning Style:</strong> {user.learningStyle}
+        <div className="p-3.5 rounded-xl bg-[#E9E3F7]/40 text-xs space-y-2">
+          <div><strong>Learning Style:</strong> {user.learningStyle}</div>
+          <div className="flex flex-wrap gap-4 pt-1">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={motEnabled} onChange={(e) => setMotEnabled(e.target.checked)} />
+              <span>Enable Daily JRF Motivation</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={islamicEnabled} onChange={(e) => setIslamicEnabled(e.target.checked)} />
+              <span>Enable Islamic-Friendly Reminders</span>
+            </label>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

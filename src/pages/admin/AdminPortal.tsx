@@ -1,42 +1,68 @@
-import React, { useState } from 'react';
-import { Link, Route, Routes, NavLink } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { Link, NavLink, Route, Routes } from 'react-router-dom';
 import {
   BarChart3,
   BookOpen,
-  CheckCircle2,
   ClipboardList,
   Eye,
   FileText,
+  Flame,
   KeyRound,
   LayoutDashboard,
   PlusCircle,
   Settings,
   ShieldAlert,
+  Trash2,
   Upload,
   Users,
+  Youtube,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { computeUnitBreakdown } from '../../lib/examEngine';
 import {
   draftToExamQuestion,
   ExtractedDraftQuestion,
   extractFromImageFile,
   extractFromPdfFile,
 } from '../../lib/ocrPipeline';
-import { PaperType } from '../../types';
+import { uploadPrivateStudyPdf } from '../../lib/supabaseService';
+import { extractYouTubeVideoId, getYouTubeThumbnail, YOUTUBE_CATEGORIES } from '../../lib/youtube';
+import {
+  DifficultyLevel,
+  ExamQuestion,
+  MaterialCategory,
+  PaperType,
+  QuestionLanguage,
+  QuestionType,
+  VideoCategory,
+} from '../../types';
 
 const ADMIN_LINKS = [
-  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin', label: 'Executive Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/students', label: 'Student Management', icon: Users },
-  { to: '/admin/papers', label: 'Paper Management', icon: BookOpen },
+  { to: '/admin/notes', label: 'Content & PDF Upload', icon: FileText },
+  { to: '/admin/mcq-builder', label: 'MCQ Question Builder', icon: PlusCircle },
   { to: '/admin/questions', label: 'Question Bank', icon: ClipboardList },
-  { to: '/admin/upload', label: 'Upload Questions', icon: Upload },
+  { to: '/admin/upload', label: 'OCR Paper Import', icon: Upload },
   { to: '/admin/answers', label: 'Answer Key Mgmt', icon: KeyRound },
-  { to: '/admin/notes', label: 'Notes & PDFs', icon: FileText },
-  { to: '/admin/tests', label: 'Test Creation', icon: PlusCircle },
+  { to: '/admin/tests', label: 'Test Management', icon: BookOpen },
+  { to: '/admin/videos', label: 'YouTube Hub Manager', icon: Youtube },
+  { to: '/admin/motivation', label: 'Motivation & Exam Date', icon: Flame },
   { to: '/admin/monitoring', label: 'Exam Monitoring', icon: Eye },
-  { to: '/admin/results', label: 'Results', icon: CheckCircle2 },
-  { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/admin/results', label: 'Results & Analytics', icon: BarChart3 },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
+];
+
+const MATERIAL_CATEGORIES: MaterialCategory[] = [
+  'Paper 1 notes',
+  'Political Science Paper 2 notes',
+  'Unit-wise notes',
+  'Topic-wise notes',
+  'Previous-year question papers',
+  'Model papers',
+  'Revision notes',
+  'Current affairs material',
+  'Practice worksheets',
 ];
 
 export const AdminPortal: React.FC = () => {
@@ -48,9 +74,14 @@ export const AdminPortal: React.FC = () => {
         <div className="card-premium p-6 max-w-md text-center space-y-3">
           <ShieldAlert className="w-8 h-8 text-rose-600 mx-auto" />
           <h1 className="font-heading text-lg font-bold">Authorized Administrator Access Only</h1>
-          <p className="text-xs text-[#18243D]/70">यह मार्ग केवल व्यवस्थापक (Admin) के लिए सुरक्षित है।</p>
-          <Link to="/login" className="inline-block px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
-            Sign In as Admin
+          <p className="text-xs text-[#18243D]/70">
+            यह मार्ग केवल व्यवस्थापक (Admin) के लिए सुरक्षित है।
+          </p>
+          <Link
+            to="/admin/login"
+            className="inline-block px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold"
+          >
+            Go to Admin Login
           </Link>
         </div>
       </div>
@@ -59,7 +90,7 @@ export const AdminPortal: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] flex flex-col lg:flex-row">
-      <aside className="lg:w-64 bg-[#0A1F44] text-white p-4 space-y-4">
+      <aside className="lg:w-64 bg-[#0A1F44] text-white p-4 space-y-4 shrink-0">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div>
             <div className="font-heading font-bold text-sm text-[#C7A45A]">ADMIN PORTAL</div>
@@ -93,17 +124,18 @@ export const AdminPortal: React.FC = () => {
 
       <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-6xl w-full">
         <Routes>
-          <Route index element={<AdminDashboardView />} />
+          <Route index element={<AdminExecutiveDashboard />} />
           <Route path="students" element={<AdminStudentsView />} />
-          <Route path="papers" element={<AdminPapersView />} />
+          <Route path="notes" element={<AdminContentManagementView />} />
+          <Route path="mcq-builder" element={<AdminMcqBuilderView />} />
           <Route path="questions" element={<AdminQuestionBankView />} />
           <Route path="upload" element={<AdminUploadQuestionsView />} />
           <Route path="answers" element={<AdminAnswerKeyView />} />
-          <Route path="notes" element={<AdminNotesView />} />
-          <Route path="tests" element={<AdminTestCreatorView />} />
+          <Route path="tests" element={<AdminTestManagementView />} />
+          <Route path="videos" element={<AdminYouTubeManagerView />} />
+          <Route path="motivation" element={<AdminMotivationManagerView />} />
           <Route path="monitoring" element={<AdminMonitoringView />} />
           <Route path="results" element={<AdminResultsView />} />
-          <Route path="analytics" element={<AdminAnalyticsView />} />
           <Route path="settings" element={<AdminSettingsView />} />
         </Routes>
       </main>
@@ -111,19 +143,32 @@ export const AdminPortal: React.FC = () => {
   );
 };
 
-const AdminDashboardView: React.FC = () => {
-  const { managedStudents, exams, questions, attempts, studyMaterials } = useApp();
+const AdminExecutiveDashboard: React.FC = () => {
+  const { managedStudents, exams, questions, attempts, studyMaterials, videos } = useApp();
+  const avgScore =
+    attempts.length > 0
+      ? Math.round((attempts.reduce((s, a) => s + a.accuracyPct, 0) / attempts.length) * 10) / 10
+      : 0;
+
+  const weakestUnits = useMemo(() => {
+    if (attempts.length === 0) return [];
+    const latest = attempts[0];
+    return computeUnitBreakdown(questions, latest.responses, latest.timeLogs).filter((u) => u.isWeak);
+  }, [attempts, questions]);
+
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-2xl font-bold">Admin Overview</h1>
+      <h1 className="font-heading text-2xl font-bold">Executive Dashboard</h1>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Registered Students', value: managedStudents.length },
           { label: 'Active Students', value: managedStudents.filter((s) => s.isActive).length },
-          { label: 'Published Questions', value: questions.filter((q) => q.isPublished).length },
-          { label: 'Published Exams', value: exams.filter((e) => e.isPublished).length },
-          { label: 'Completed Attempts', value: attempts.length },
-          { label: 'Daily Notes/PDFs', value: studyMaterials.filter((m) => !m.isArchived).length },
+          { label: 'PDFs / Notes Uploaded', value: studyMaterials.filter((m) => !m.isArchived).length },
+          { label: 'Total Questions', value: questions.length },
+          { label: 'Tests Created', value: exams.filter((e) => !e.isArchived).length },
+          { label: 'Tests Attempted', value: attempts.length },
+          { label: 'Average Accuracy', value: attempts.length > 0 ? `${avgScore}%` : '—' },
+          { label: 'Approved Videos', value: videos.filter((v) => v.isPublished).length },
         ].map((s) => (
           <div key={s.label} className="card-premium p-4">
             <div className="font-heading text-2xl font-bold text-[#0A1F44]">{s.value}</div>
@@ -131,12 +176,42 @@ const AdminDashboardView: React.FC = () => {
           </div>
         ))}
       </div>
+
+      <div className="grid lg:grid-cols-2 gap-5">
+        <div className="card-premium p-5 space-y-2">
+          <h2 className="font-heading text-sm font-bold">Weakest Topics (From Student Attempts)</h2>
+          {weakestUnits.length === 0 ? (
+            <p className="text-xs text-[#18243D]/60">No weak-topic alerts yet (awaiting test attempts).</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {weakestUnits.map((u) => (
+                <span key={`${u.paperType}-${u.unitNumber}`} className="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+                  {u.paperType === 'paper_1' ? 'P1' : 'P2'} U{u.unitNumber}: {u.unitTitleHi} ({u.accuracyPct}%)
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="card-premium p-5 space-y-2">
+          <h2 className="font-heading text-sm font-bold">Recent Student Activity</h2>
+          {attempts.length === 0 ? (
+            <p className="text-xs text-[#18243D]/60">No recent exam submissions recorded.</p>
+          ) : (
+            attempts.slice(0, 3).map((a) => (
+              <div key={a.id} className="text-xs flex justify-between p-2 rounded-lg bg-[#FAF8F5]">
+                <span>{a.examTitle}</span>
+                <strong>{a.obtainedMarks}/{a.totalMarks}</strong>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
     </div>
   );
 };
 
 const AdminStudentsView: React.FC = () => {
-  const { managedStudents, toggleStudentActive, approveStudent } = useApp();
+  const { managedStudents, toggleStudentActive, approveStudent, rejectStudent, attempts } = useApp();
   return (
     <div className="space-y-4">
       <h1 className="font-heading text-xl font-bold">Student Management</h1>
@@ -145,36 +220,67 @@ const AdminStudentsView: React.FC = () => {
           <thead className="bg-[#FAF8F5] border-b">
             <tr>
               <th className="p-3">Student</th>
-              <th className="p-3">College / University</th>
+              <th className="p-3">Academic Info</th>
+              <th className="p-3">Tests / Avg</th>
               <th className="p-3">Status</th>
               <th className="p-3">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {managedStudents.map((s) => (
-              <tr key={s.studentId} className="border-b last:border-0">
-                <td className="p-3">
-                  <div className="font-semibold">{s.fullName || 'Configurable Aspirant'}</div>
-                  <div className="text-[#18243D]/60">{s.email}</div>
-                </td>
-                <td className="p-3">{s.college} ({s.university})</td>
-                <td className="p-3">
-                  <span className={`px-2 py-0.5 rounded-full font-semibold ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                    {s.approvalStatus}
-                  </span>
-                </td>
-                <td className="p-3 flex gap-2">
-                  {s.approvalStatus === 'pending' && (
-                    <button onClick={() => approveStudent(s.studentId)} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white">
-                      Approve
+            {managedStudents.map((s) => {
+              const sAttempts = attempts.filter((a) => a.studentId === s.studentId);
+              const avg =
+                sAttempts.length > 0
+                  ? Math.round(sAttempts.reduce((sum, a) => sum + a.accuracyPct, 0) / sAttempts.length)
+                  : 0;
+              return (
+                <tr key={s.studentId} className="border-b last:border-0">
+                  <td className="p-3">
+                    <div className="font-semibold">{s.fullName || 'Configurable Aspirant'}</div>
+                    <div className="text-[#18243D]/60">{s.email}</div>
+                  </td>
+                  <td className="p-3">
+                    {s.college} ({s.university}) • {s.pgDegree}
+                  </td>
+                  <td className="p-3">
+                    {sAttempts.length} tests {sAttempts.length > 0 ? `• ${avg}%` : ''}
+                  </td>
+                  <td className="p-3">
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-semibold ${
+                        s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {s.approvalStatus}
+                    </span>
+                  </td>
+                  <td className="p-3 flex flex-wrap gap-1.5">
+                    {s.approvalStatus === 'pending' && (
+                      <>
+                        <button
+                          onClick={() => approveStudent(s.studentId)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => rejectStudent(s.studentId)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    <button
+                      onClick={() => toggleStudentActive(s.studentId)}
+                      className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] text-[#18243D]"
+                    >
+                      {s.isActive ? 'Suspend' : 'Reactivate'}
                     </button>
-                  )}
-                  <button onClick={() => toggleStudentActive(s.studentId)} className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] text-[#18243D]">
-                    {s.isActive ? 'Deactivate' : 'Activate'}
-                  </button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -182,44 +288,391 @@ const AdminStudentsView: React.FC = () => {
   );
 };
 
-const AdminPapersView: React.FC = () => (
-  <div className="space-y-4">
-    <h1 className="font-heading text-xl font-bold">Paper Management</h1>
-    <div className="grid sm:grid-cols-2 gap-4">
-      <div className="card-premium p-5 space-y-2">
-        <div className="text-xs font-semibold text-[#00AEEF]">PAPER 1</div>
-        <h2 className="font-heading font-bold">General Paper on Teaching & Research Aptitude</h2>
-        <p className="text-xs text-[#18243D]/70">10 Units • 50 Questions • 100 Marks (Isolated Question Bank)</p>
-      </div>
-      <div className="card-premium p-5 space-y-2">
-        <div className="text-xs font-semibold text-[#C7A45A]">PAPER 2 (CODE 002)</div>
-        <h2 className="font-heading font-bold">Political Science (राजनीति विज्ञान)</h2>
-        <p className="text-xs text-[#18243D]/70">10 Units • 100 Questions • 200 Marks (Isolated Question Bank)</p>
+const AdminContentManagementView: React.FC = () => {
+  const { studyMaterials, addStudyMaterial, updateStudyMaterial, deleteStudyMaterial, toggleArchiveMaterial } =
+    useApp();
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [paperType, setPaperType] = useState<PaperType>('paper_2');
+  const [unitNumber, setUnitNumber] = useState(1);
+  const [topicTitle, setTopicTitle] = useState('');
+  const [category, setCategory] = useState<MaterialCategory>('Political Science Paper 2 notes');
+  const [language, setLanguage] = useState<'Hindi' | 'English' | 'Both'>('Both');
+  const [publishDate, setPublishDate] = useState(new Date().toISOString().slice(0, 10));
+  const [contentHi, setContentHi] = useState('');
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const handlePublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setUploading(true);
+    let storagePath: string | undefined;
+    if (pdfFile) {
+      const uploadedPath = await uploadPrivateStudyPdf(pdfFile, paperType, unitNumber);
+      storagePath = uploadedPath || `local-pdf/${pdfFile.name}`;
+    }
+    addStudyMaterial({
+      id: `mat-${Date.now()}`,
+      paperType,
+      unitNumber,
+      topicTitle: topicTitle.trim() || `Unit ${unitNumber}`,
+      category,
+      language,
+      title: title.trim(),
+      description: description.trim() || contentHi.slice(0, 100),
+      contentHi: contentHi.trim() || `PDF Resource: ${pdfFile?.name || title}`,
+      fileName: pdfFile?.name,
+      storagePath,
+      publishDate,
+      isPublished: true,
+      isArchived: false,
+    });
+    setUploading(false);
+    setTitle('');
+    setDescription('');
+    setContentHi('');
+    setTopicTitle('');
+    setPdfFile(null);
+  };
+
+  const filtered = studyMaterials.filter(
+    (m) =>
+      !search.trim() ||
+      m.title.toLowerCase().includes(search.toLowerCase()) ||
+      (m.category || '').toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-xl font-bold">Content & PDF Upload Management</h1>
+      <form onSubmit={handlePublish} className="card-premium p-5 space-y-3">
+        <h2 className="font-heading text-sm font-bold">Upload PDF / Study Material</h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            required
+            placeholder="Resource Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          />
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as MaterialCategory)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          >
+            {MATERIAL_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <select
+            value={paperType}
+            onChange={(e) => setPaperType(e.target.value as PaperType)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          >
+            <option value="paper_1">Paper 1</option>
+            <option value="paper_2">Paper 2</option>
+          </select>
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={unitNumber}
+            onChange={(e) => setUnitNumber(Number(e.target.value))}
+            className="px-3 py-2 rounded-xl border text-xs"
+            placeholder="Unit (1-10)"
+          />
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as 'Hindi' | 'English' | 'Both')}
+            className="px-3 py-2 rounded-xl border text-xs"
+          >
+            <option value="Both">Hindi + English</option>
+            <option value="Hindi">Hindi</option>
+            <option value="English">English</option>
+          </select>
+          <input
+            type="date"
+            value={publishDate}
+            onChange={(e) => setPublishDate(e.target.value)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          />
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            placeholder="Topic Name"
+            value={topicTitle}
+            onChange={(e) => setTopicTitle(e.target.value)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          />
+          <input
+            type="text"
+            placeholder="Short Description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="px-3 py-2 rounded-xl border text-xs"
+          />
+        </div>
+
+        <textarea
+          rows={3}
+          placeholder="Study notes summary / Hindi-English key concepts..."
+          value={contentHi}
+          onChange={(e) => setContentHi(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl border text-xs"
+        />
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <input
+            type="file"
+            accept=".pdf"
+            onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+            className="text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#E9E3F7] file:text-[#18243D] file:font-semibold"
+          />
+          <button
+            type="submit"
+            disabled={uploading}
+            className="px-5 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold"
+          >
+            {uploading ? 'Uploading...' : 'Publish Resource'}
+          </button>
+        </div>
+      </form>
+
+      <div className="space-y-2.5">
+        <input
+          type="text"
+          placeholder="Filter resources..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+        />
+        {filtered.map((m) => (
+          <div key={m.id} className="card-premium p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold">{m.title}</div>
+              <div className="text-[#18243D]/60">
+                {m.category || 'Notes'} • {m.paperType} • Unit {m.unitNumber} • {m.publishDate}
+                {m.fileName ? ` • PDF: ${m.fileName}` : ''}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => updateStudyMaterial(m.id, { isPublished: !(m.isPublished ?? true) })}
+                className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] text-[#18243D] font-semibold"
+              >
+                {m.isPublished === false ? 'Publish' : 'Visible'}
+              </button>
+              <button onClick={() => toggleArchiveMaterial(m.id)} className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border">
+                {m.isArchived ? 'Unarchive' : 'Archive'}
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm(`Delete "${m.title}"?`)) deleteStudyMaterial(m.id);
+                }}
+                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                aria-label="Delete material"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
-  </div>
-);
+  );
+};
+
+const AdminMcqBuilderView: React.FC = () => {
+  const { addQuestions, questions } = useApp();
+  const [paperType, setPaperType] = useState<PaperType>('paper_2');
+  const [unitNumber, setUnitNumber] = useState(1);
+  const [questionType, setQuestionType] = useState<QuestionType>('mcq');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
+  const [language, setLanguage] = useState<QuestionLanguage>('hi');
+  const [questionTextHi, setQuestionTextHi] = useState('');
+  const [optA, setOptA] = useState('');
+  const [optB, setOptB] = useState('');
+  const [optC, setOptC] = useState('');
+  const [optD, setOptD] = useState('');
+  const [correctOption, setCorrectOption] = useState<'A' | 'B' | 'C' | 'D'>('A');
+  const [explanationHi, setExplanationHi] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const handleSave = (publishNow: boolean) => {
+    if (!questionTextHi.trim() || !optA.trim() || !optB.trim() || !optC.trim() || !optD.trim()) return;
+    const nextNum = (questions.length > 0 ? Math.max(...questions.map((q) => q.questionNumber)) : 0) + 1;
+    const newQ: ExamQuestion = {
+      id: `manual-q-${Date.now()}`,
+      questionNumber: nextNum,
+      paperType,
+      unitNumber,
+      unitTitleHi: paperType === 'paper_1' ? `Paper 1 Unit ${unitNumber}` : `Paper 2 Unit ${unitNumber}`,
+      difficulty,
+      language,
+      questionType,
+      questionTextHi: questionTextHi.trim(),
+      options: [
+        { label: 'A', textHi: optA.trim() },
+        { label: 'B', textHi: optB.trim() },
+        { label: 'C', textHi: optC.trim() },
+        { label: 'D', textHi: optD.trim() },
+      ],
+      correctOption,
+      explanationHi: explanationHi.trim() || 'Verified by Administrator.',
+      sourcePage: 1,
+      isAdminApproved: true,
+      isPublished: publishNow,
+    };
+    addQuestions([newQ]);
+    setMsg(`Question Q${nextNum} saved (${publishNow ? 'Published' : 'Draft'}).`);
+    setQuestionTextHi('');
+    setOptA('');
+    setOptB('');
+    setOptC('');
+    setOptD('');
+    setExplanationHi('');
+    setPreview(false);
+  };
+
+  const handleJsonBulkImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<ExamQuestion>[];
+      const baseNum = questions.length > 0 ? Math.max(...questions.map((q) => q.questionNumber)) : 0;
+      const imported: ExamQuestion[] = parsed.map((p, idx) => ({
+        id: `bulk-q-${Date.now()}-${idx}`,
+        questionNumber: p.questionNumber || baseNum + idx + 1,
+        paperType: p.paperType || 'paper_2',
+        unitNumber: p.unitNumber || 1,
+        unitTitleHi: p.unitTitleHi || 'Imported Unit',
+        questionType: p.questionType || 'mcq',
+        questionTextHi: p.questionTextHi || '',
+        options: p.options || [],
+        correctOption: p.correctOption || 'A',
+        explanationHi: p.explanationHi || '',
+        sourcePage: p.sourcePage || 1,
+        isAdminApproved: false,
+        isPublished: false,
+      }));
+      addQuestions(imported);
+      setMsg(`Imported ${imported.length} questions into Review Queue (pending approval).`);
+    } catch {
+      setMsg('Invalid JSON file format.');
+    }
+  };
+
+  return (
+    <div className="space-y-5 max-w-3xl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-heading text-xl font-bold">MCQ Question Builder</h1>
+        <label className="px-3 py-1.5 rounded-xl bg-[#E9E3F7] text-[#18243D] text-xs font-semibold cursor-pointer">
+          Bulk Import JSON
+          <input type="file" accept=".json" onChange={handleJsonBulkImport} className="hidden" />
+        </label>
+      </div>
+
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs">{msg}</div>}
+
+      <div className="card-premium p-5 space-y-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <select value={paperType} onChange={(e) => setPaperType(e.target.value as PaperType)} className="px-2.5 py-2 rounded-xl border">
+            <option value="paper_1">Paper 1</option>
+            <option value="paper_2">Paper 2</option>
+          </select>
+          <input type="number" min={1} max={10} value={unitNumber} onChange={(e) => setUnitNumber(Number(e.target.value))} className="px-2.5 py-2 rounded-xl border" placeholder="Unit" />
+          <select value={difficulty} onChange={(e) => setDifficulty(e.target.value as DifficultyLevel)} className="px-2.5 py-2 rounded-xl border">
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+          <select value={language} onChange={(e) => setLanguage(e.target.value as QuestionLanguage)} className="px-2.5 py-2 rounded-xl border">
+            <option value="hi">Hindi</option>
+            <option value="en">English</option>
+            <option value="both">Both</option>
+          </select>
+        </div>
+
+        <select value={questionType} onChange={(e) => setQuestionType(e.target.value as QuestionType)} className="w-full px-3 py-2 rounded-xl border">
+          <option value="mcq">Single Correct MCQ</option>
+          <option value="assertion_reason">Assertion and Reason</option>
+          <option value="statement">Statement I and II</option>
+          <option value="match">Match the Following</option>
+          <option value="chronological">Chronological Ordering</option>
+          <option value="comprehension">Comprehension-based MCQ</option>
+        </select>
+
+        <textarea rows={3} placeholder="Question text (Hindi / English)..." value={questionTextHi} onChange={(e) => setQuestionTextHi(e.target.value)} className="w-full px-3 py-2 rounded-xl border text-sm" />
+        <div className="grid sm:grid-cols-2 gap-2.5">
+          <input type="text" placeholder="Option (A)" value={optA} onChange={(e) => setOptA(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" placeholder="Option (B)" value={optB} onChange={(e) => setOptB(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" placeholder="Option (C)" value={optC} onChange={(e) => setOptC(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" placeholder="Option (D)" value={optD} onChange={(e) => setOptD(e.target.value)} className="px-3 py-2 rounded-xl border" />
+        </div>
+
+        <div className="grid sm:grid-cols-3 gap-3">
+          <select value={correctOption} onChange={(e) => setCorrectOption(e.target.value as 'A' | 'B' | 'C' | 'D')} className="px-3 py-2 rounded-xl border font-semibold">
+            <option value="A">Correct: A</option>
+            <option value="B">Correct: B</option>
+            <option value="C">Correct: C</option>
+            <option value="D">Correct: D</option>
+          </select>
+          <input type="text" placeholder="Verified Explanation..." value={explanationHi} onChange={(e) => setExplanationHi(e.target.value)} className="sm:col-span-2 px-3 py-2 rounded-xl border" />
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-2">
+          <button type="button" onClick={() => setPreview((v) => !v)} className="px-4 py-2 rounded-xl bg-[#FAF8F5] border font-semibold">
+            {preview ? 'Hide Preview' : 'Preview Question'}
+          </button>
+          <button type="button" onClick={() => handleSave(false)} className="px-4 py-2 rounded-xl bg-[#E9E3F7] text-[#18243D] font-semibold">
+            Save as Draft
+          </button>
+          <button type="button" onClick={() => handleSave(true)} className="px-4 py-2 rounded-xl bg-[#18243D] text-white font-semibold">
+            Verify & Publish
+          </button>
+        </div>
+      </div>
+
+      {preview && questionTextHi && (
+        <div className="card-premium p-5 bg-[#E9E3F7]/30 space-y-2 text-xs">
+          <div className="font-bold">PREVIEW ({difficulty.toUpperCase()})</div>
+          <p className="text-sm font-medium">{questionTextHi}</p>
+          <div>(A) {optA} | (B) {optB} | (C) {optC} | (D) {optD}</div>
+          <div className="text-emerald-800 font-semibold">Answer: ({correctOption}) — {explanationHi}</div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const AdminQuestionBankView: React.FC = () => {
-  const { questions, publishQuestion } = useApp();
+  const { questions, publishQuestion, deleteQuestion } = useApp();
   const [filter, setFilter] = useState<'all' | PaperType>('all');
   const list = questions.filter((q) => filter === 'all' || q.paperType === filter);
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="font-heading text-xl font-bold">Question Bank ({list.length})</h1>
-        <select
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as 'all' | PaperType)}
-          className="px-3 py-1.5 rounded-xl border text-xs bg-white"
-        >
+        <select value={filter} onChange={(e) => setFilter(e.target.value as 'all' | PaperType)} className="px-3 py-1.5 rounded-xl border text-xs bg-white">
           <option value="all">All Papers</option>
           <option value="paper_1">Paper 1</option>
           <option value="paper_2">Paper 2</option>
         </select>
       </div>
       <div className="space-y-2 max-h-[550px] overflow-y-auto">
-        {list.slice(0, 50).map((q) => (
+        {list.slice(0, 60).map((q) => (
           <div key={q.id} className="card-premium p-3.5 text-xs flex items-start justify-between gap-3">
             <div>
               <div className="font-semibold">
@@ -227,14 +680,25 @@ const AdminQuestionBankView: React.FC = () => {
               </div>
               <div className="text-[#18243D]/80 line-clamp-2 mt-0.5">{q.questionTextHi}</div>
             </div>
-            <button
-              onClick={() => publishQuestion(q.id, !q.isPublished)}
-              className={`shrink-0 px-2.5 py-1 rounded-lg font-semibold ${
-                q.isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-              }`}
-            >
-              {q.isPublished ? 'Published' : 'Draft'}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => publishQuestion(q.id, !q.isPublished)}
+                className={`px-2.5 py-1 rounded-lg font-semibold ${
+                  q.isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                {q.isPublished ? 'Published' : 'Draft'}
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm(`Delete Q${q.questionNumber}?`)) deleteQuestion(q.id);
+                }}
+                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                aria-label="Delete question"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         ))}
       </div>
@@ -271,26 +735,20 @@ const AdminUploadQuestionsView: React.FC = () => {
 
   const handleImportDrafts = () => {
     addQuestions(drafts.map(draftToExamQuestion));
-    setSavedMsg(`${drafts.length} प्रश्न Question Bank में ड्राफ्ट के रूप में जोड़े गए। कृपया Answer Key Management में उत्तर स्वीकृत करें।`);
+    setSavedMsg(`${drafts.length} OCR-extracted questions added to Review Queue (never auto-published). Verify answer keys in Answer Key Management.`);
     setDrafts([]);
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-heading text-xl font-bold">Upload Question Paper (PDF / Image OCR)</h1>
+        <h1 className="font-heading text-xl font-bold">OCR Paper Import (PDF / Scanned Images)</h1>
         <p className="text-xs text-[#18243D]/70">
-          UPLOAD → PDF EXTRACTION / OCR (PDF.js + Tesseract.js) → QUESTION IDENTIFICATION → ADMIN REVIEW → PUBLISH
+          UPLOAD → PDF EXTRACTION / OCR → PREVIEW → MANUAL REVIEW → VERIFY ANSWER KEY → PUBLISH
         </p>
       </div>
-
       <div className="card-premium p-6 space-y-4">
-        <input
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png"
-          onChange={handleFile}
-          className="block w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold"
-        />
+        <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFile} className="block w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#18243D] file:text-white file:font-semibold" />
         {stage && (
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs">
@@ -304,7 +762,6 @@ const AdminUploadQuestionsView: React.FC = () => {
         )}
         {savedMsg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs">{savedMsg}</div>}
       </div>
-
       {drafts.length > 0 && (
         <div className="card-premium p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -333,30 +790,33 @@ const AdminUploadQuestionsView: React.FC = () => {
 };
 
 const AdminAnswerKeyView: React.FC = () => {
-  const { questions, approveQuestionAnswer } = useApp();
+  const { questions, approveQuestionAnswer, publishQuestion } = useApp();
   const pending = questions.filter((q) => !q.isAdminApproved);
   return (
     <div className="space-y-4">
-      <h1 className="font-heading text-xl font-bold">Answer Key Management</h1>
+      <h1 className="font-heading text-xl font-bold">Answer Key Verification</h1>
       <p className="text-xs text-[#18243D]/70">
-        Approved Questions: {questions.filter((q) => q.isAdminApproved).length} • Pending Approval: {pending.length}
+        Approved: {questions.filter((q) => q.isAdminApproved).length} • Pending Verification: {pending.length}
       </p>
       {pending.length === 0 ? (
         <div className="card-premium p-6 text-xs text-emerald-800 bg-emerald-50">
-          सभी वर्तमान प्रश्नों की उत्तर कुंजी व्यवस्थापक द्वारा सत्यापित है।
+          सभी प्रश्नों की उत्तर कुंजी व्यवस्थापक द्वारा सत्यापित है।
         </div>
       ) : (
         pending.map((q) => (
           <div key={q.id} className="card-premium p-4 text-xs space-y-2">
             <div className="font-semibold">Q{q.questionNumber}: {q.questionTextHi}</div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {(['A', 'B', 'C', 'D'] as const).map((opt) => (
                 <button
                   key={opt}
-                  onClick={() => approveQuestionAnswer(q.id, opt, 'Verified by Admin')}
+                  onClick={() => {
+                    approveQuestionAnswer(q.id, opt, 'Verified by Administrator');
+                    publishQuestion(q.id, true);
+                  }}
                   className="px-3 py-1 rounded-lg bg-[#E9E3F7] font-semibold"
                 >
-                  Approve ({opt})
+                  Approve ({opt}) & Publish
                 </button>
               ))}
             </div>
@@ -367,88 +827,85 @@ const AdminAnswerKeyView: React.FC = () => {
   );
 };
 
-const AdminNotesView: React.FC = () => {
-  const { studyMaterials, addStudyMaterial, toggleArchiveMaterial } = useApp();
+const AdminTestManagementView: React.FC = () => {
+  const { exams, addExam, updateExam } = useApp();
   const [title, setTitle] = useState('');
   const [paperType, setPaperType] = useState<PaperType>('paper_2');
-  const [unitNumber, setUnitNumber] = useState(1);
-  const [contentHi, setContentHi] = useState('');
+  const [duration, setDuration] = useState(60);
+  const [marksPerQ, setMarksPerQ] = useState(2);
+  const [negativeMarks, setNegativeMarks] = useState(0);
+  const [qStart, setQStart] = useState(51);
+  const [qEnd, setQEnd] = useState(100);
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !contentHi.trim()) return;
-    addStudyMaterial({
-      id: `mat-${Date.now()}`,
-      paperType,
-      unitNumber,
-      topicTitle: `Unit ${unitNumber}`,
+    const totalQs = Math.max(1, qEnd - qStart + 1);
+    addExam({
+      id: `exam-custom-${Date.now()}`,
       title: title.trim(),
-      description: contentHi.slice(0, 90),
-      contentHi,
-      publishDate: new Date().toISOString().slice(0, 10),
+      mode: paperType === 'paper_1' ? 'paper_1_practice' : 'paper_2_practice',
+      paperType,
+      totalQuestions: totalQs,
+      totalMarks: totalQs * marksPerQ,
+      marksPerQuestion: marksPerQ,
+      negativeMarks,
+      durationMinutes: duration,
+      proctoringEnabled: true,
+      questionStart: qStart,
+      questionEnd: qEnd,
+      isPublished: true,
       isArchived: false,
     });
     setTitle('');
-    setContentHi('');
   };
 
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-xl font-bold">Notes & PDFs Management</h1>
-      <form onSubmit={handlePublish} className="card-premium p-5 space-y-3">
-        <h2 className="font-heading text-sm font-bold">Publish New Study Note</h2>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <input
-            type="text"
-            required
-            placeholder="Note Title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="sm:col-span-2 px-3 py-2 rounded-xl border text-xs"
-          />
-          <select
-            value={paperType}
-            onChange={(e) => setPaperType(e.target.value as PaperType)}
-            className="px-3 py-2 rounded-xl border text-xs"
-          >
+      <h1 className="font-heading text-xl font-bold">Test Management</h1>
+      <form onSubmit={handleCreate} className="card-premium p-5 space-y-3 text-xs">
+        <h2 className="font-heading text-sm font-bold">Create New Test</h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <input type="text" required placeholder="Test Title" value={title} onChange={(e) => setTitle(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <select value={paperType} onChange={(e) => setPaperType(e.target.value as PaperType)} className="px-3 py-2 rounded-xl border">
             <option value="paper_1">Paper 1</option>
-            <option value="paper_2">Paper 2</option>
+            <option value="paper_2">Paper 2 (Political Science)</option>
           </select>
         </div>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <input
-            type="number"
-            min={1}
-            max={10}
-            value={unitNumber}
-            onChange={(e) => setUnitNumber(Number(e.target.value))}
-            className="px-3 py-2 rounded-xl border text-xs"
-            placeholder="Unit (1-10)"
-          />
-          <textarea
-            required
-            rows={2}
-            placeholder="Hindi/Bilingual content..."
-            value={contentHi}
-            onChange={(e) => setContentHi(e.target.value)}
-            className="sm:col-span-2 px-3 py-2 rounded-xl border text-xs"
-          />
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <input type="number" value={qStart} onChange={(e) => setQStart(Number(e.target.value))} className="px-3 py-2 rounded-xl border" placeholder="Start Q#" />
+          <input type="number" value={qEnd} onChange={(e) => setQEnd(Number(e.target.value))} className="px-3 py-2 rounded-xl border" placeholder="End Q#" />
+          <input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="px-3 py-2 rounded-xl border" placeholder="Minutes" />
+          <input type="number" value={marksPerQ} onChange={(e) => setMarksPerQ(Number(e.target.value))} className="px-3 py-2 rounded-xl border" placeholder="Marks/Q" />
+          <input type="number" step="0.25" value={negativeMarks} onChange={(e) => setNegativeMarks(Number(e.target.value))} className="px-3 py-2 rounded-xl border" placeholder="Neg Marks" />
         </div>
-        <button type="submit" className="px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
-          Publish Note
+        <button type="submit" className="px-5 py-2 rounded-xl bg-[#18243D] text-white font-semibold">
+          Create & Publish Test
         </button>
       </form>
 
       <div className="space-y-2">
-        {studyMaterials.map((m) => (
-          <div key={m.id} className="card-premium p-3.5 text-xs flex items-center justify-between">
+        {exams.map((ex) => (
+          <div key={ex.id} className="card-premium p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <div className="font-semibold">{m.title}</div>
-              <div className="text-[#18243D]/60">{m.paperType} • Unit {m.unitNumber} • {m.publishDate}</div>
+              <div className="font-semibold">{ex.title}</div>
+              <div className="text-[#18243D]/60">
+                Q{ex.questionStart}–Q{ex.questionEnd} ({ex.totalQuestions} Qs) • {ex.totalMarks} Marks • {ex.durationMinutes} min
+              </div>
             </div>
-            <button onClick={() => toggleArchiveMaterial(m.id)} className="px-3 py-1 rounded-lg bg-[#FAF8F5] border">
-              {m.isArchived ? 'Unarchive' : 'Archive'}
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => updateExam(ex.id, { isPublished: !ex.isPublished })}
+                className={`px-3 py-1 rounded-lg font-semibold ${ex.isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}
+              >
+                {ex.isPublished ? 'Published' : 'Unpublished'}
+              </button>
+              <button
+                onClick={() => updateExam(ex.id, { isArchived: !ex.isArchived })}
+                className="px-3 py-1 rounded-lg bg-[#FAF8F5] border"
+              >
+                {ex.isArchived ? 'Archived' : 'Archive'}
+              </button>
+            </div>
           </div>
         ))}
       </div>
@@ -456,57 +913,180 @@ const AdminNotesView: React.FC = () => {
   );
 };
 
-const AdminTestCreatorView: React.FC = () => {
-  const { addExam } = useApp();
+const AdminYouTubeManagerView: React.FC = () => {
+  const { videos, addVideo, updateVideo, deleteVideo } = useApp();
+  const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
-  const [duration, setDuration] = useState(60);
-  const [created, setCreated] = useState(false);
+  const [channelName, setChannelName] = useState('');
+  const [category, setCategory] = useState<VideoCategory>('Political Theory');
+  const [paperType, setPaperType] = useState<PaperType>('paper_2');
+  const [unitNumber, setUnitNumber] = useState(1);
+  const [language, setLanguage] = useState<'Hindi' | 'English' | 'Both'>('Hindi');
+  const [relevanceNote, setRelevanceNote] = useState('');
+  const [error, setError] = useState('');
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    addExam({
-      id: `exam-custom-${Date.now()}`,
-      title,
-      mode: 'unit_mock',
-      totalQuestions: 50,
-      totalMarks: 100,
-      marksPerQuestion: 2,
-      negativeMarks: 0,
-      durationMinutes: duration,
-      proctoringEnabled: true,
-      questionStart: 1,
-      questionEnd: 50,
+    setError('');
+    const videoId = extractYouTubeVideoId(url);
+    if (!videoId) {
+      setError('Invalid YouTube URL or 11-character Video ID.');
+      return;
+    }
+    addVideo({
+      id: `vid-${Date.now()}`,
+      videoId,
+      youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      title: title.trim(),
+      channelName: channelName.trim(),
+      category,
+      paperType,
+      unitNumber,
+      topicTitle: category,
+      language,
+      relevanceNote: relevanceNote.trim(),
+      isRecommended: true,
+      isFeatured: false,
       isPublished: true,
+      createdAt: new Date().toISOString(),
     });
+    setUrl('');
     setTitle('');
-    setCreated(true);
+    setChannelName('');
+    setRelevanceNote('');
   };
 
   return (
-    <div className="space-y-4 max-w-xl">
-      <h1 className="font-heading text-xl font-bold">Test Creation</h1>
-      <form onSubmit={handleCreate} className="card-premium p-5 space-y-3">
-        <input
-          type="text"
-          required
-          placeholder="Exam Title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border text-sm"
-        />
-        <input
-          type="number"
-          min={15}
-          max={180}
-          value={duration}
-          onChange={(e) => setDuration(Number(e.target.value))}
-          className="w-full px-3 py-2 rounded-xl border text-sm"
-        />
-        <button type="submit" className="px-4 py-2 rounded-xl bg-[#18243D] text-white text-xs font-semibold">
-          Publish Test
+    <div className="space-y-6">
+      <h1 className="font-heading text-xl font-bold">YouTube Learning Hub Manager</h1>
+      <form onSubmit={handleAdd} className="card-premium p-5 space-y-3 text-xs">
+        <h2 className="font-heading text-sm font-bold">Add Verified YouTube Lecture</h2>
+        {error && <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700">{error}</div>}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <input type="text" required placeholder="YouTube URL or Video ID" value={url} onChange={(e) => setUrl(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" required placeholder="Lecture Title" value={title} onChange={(e) => setTitle(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <input type="text" required placeholder="Channel Name" value={channelName} onChange={(e) => setChannelName(e.target.value)} className="px-3 py-2 rounded-xl border" />
+          <select value={category} onChange={(e) => setCategory(e.target.value as VideoCategory)} className="px-3 py-2 rounded-xl border">
+            {YOUTUBE_CATEGORIES.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <select value={paperType} onChange={(e) => setPaperType(e.target.value as PaperType)} className="px-3 py-2 rounded-xl border">
+            <option value="paper_2">Paper 2</option>
+            <option value="paper_1">Paper 1</option>
+          </select>
+          <input type="number" min={1} max={10} value={unitNumber} onChange={(e) => setUnitNumber(Number(e.target.value))} className="px-3 py-2 rounded-xl border" />
+          <select value={language} onChange={(e) => setLanguage(e.target.value as 'Hindi' | 'English' | 'Both')} className="px-3 py-2 rounded-xl border">
+            <option value="Hindi">Hindi</option>
+            <option value="English">English</option>
+            <option value="Both">Both</option>
+          </select>
+        </div>
+        <input type="text" placeholder="UGC NET/JRF Relevance Note" value={relevanceNote} onChange={(e) => setRelevanceNote(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+        <button type="submit" className="px-5 py-2 rounded-xl bg-[#18243D] text-white font-semibold">
+          Publish Lecture
         </button>
-        {created && <div className="text-xs text-emerald-700">New test published!</div>}
       </form>
+
+      <div className="space-y-2">
+        {videos.map((v) => (
+          <div key={v.id} className="card-premium p-3 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img src={getYouTubeThumbnail(v.videoId)} alt="" className="w-16 h-10 object-cover rounded-lg shrink-0" />
+              <div className="min-w-0">
+                <div className="font-semibold truncate">{v.title}</div>
+                <div className="text-[#18243D]/60">{v.channelName} • {v.category}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button onClick={() => updateVideo(v.id, { isPublished: !v.isPublished })} className={`px-2.5 py-1 rounded-lg font-semibold ${v.isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                {v.isPublished ? 'Published' : 'Hidden'}
+              </button>
+              <button onClick={() => { if (window.confirm(`Delete "${v.title}"?`)) deleteVideo(v.id); }} className="p-1.5 text-rose-600">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const AdminMotivationManagerView: React.FC = () => {
+  const { motivations, addMotivation, togglePublishMotivation, deleteMotivation, examTargetDate, setExamTargetDate } = useApp();
+  const [messageHi, setMessageHi] = useState('');
+  const [messageEn, setMessageEn] = useState('');
+  const [isIslamic, setIsIslamic] = useState(false);
+  const [refText, setRefText] = useState('');
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!messageHi.trim() || !messageEn.trim()) return;
+    addMotivation({
+      id: `mot-${Date.now()}`,
+      messageHi: messageHi.trim(),
+      messageEn: messageEn.trim(),
+      category: isIslamic ? 'islamic_friendly' : 'discipline',
+      isIslamicFriendly: isIslamic,
+      verifiedReference: refText.trim() || undefined,
+      publishDate: new Date().toISOString().slice(0, 10),
+      isPublished: true,
+    });
+    setMessageHi('');
+    setMessageEn('');
+    setRefText('');
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-xl font-bold">Motivation & Exam Countdown Settings</h1>
+      <div className="card-premium p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div>
+          <div className="font-semibold">UGC NET/JRF Target Exam Date</div>
+          <div className="text-[#18243D]/60">Used for the live countdown on JRF Motivation & Daily Focus</div>
+        </div>
+        <input type="date" value={examTargetDate} onChange={(e) => setExamTargetDate(e.target.value)} className="px-3 py-2 rounded-xl border font-semibold" />
+      </div>
+
+      <form onSubmit={handleAdd} className="card-premium p-5 space-y-3 text-xs">
+        <h2 className="font-heading text-sm font-bold">Publish Daily Motivation</h2>
+        <textarea rows={2} required placeholder="Hindi Message..." value={messageHi} onChange={(e) => setMessageHi(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+        <textarea rows={2} required placeholder="English Message..." value={messageEn} onChange={(e) => setMessageEn(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked={isIslamic} onChange={(e) => setIsIslamic(e.target.checked)} />
+            <span>Islamic-Friendly Reminder</span>
+          </label>
+          {isIslamic && (
+            <input type="text" placeholder="Verified Quran/Hadith Reference" value={refText} onChange={(e) => setRefText(e.target.value)} className="flex-1 px-3 py-1.5 rounded-xl border" />
+          )}
+        </div>
+        <button type="submit" className="px-5 py-2 rounded-xl bg-[#18243D] text-white font-semibold">
+          Publish Message
+        </button>
+      </form>
+
+      <div className="space-y-2">
+        {motivations.map((m) => (
+          <div key={m.id} className="card-premium p-3.5 text-xs flex items-start justify-between gap-3">
+            <div>
+              <p className="font-medium">{m.messageHi}</p>
+              <p className="text-[#18243D]/60">{m.messageEn}</p>
+            </div>
+            <div className="flex gap-1.5 shrink-0">
+              <button onClick={() => togglePublishMotivation(m.id)} className="px-2.5 py-1 rounded-lg bg-[#E9E3F7] font-semibold">
+                {m.isPublished ? 'Published' : 'Draft'}
+              </button>
+              <button onClick={() => deleteMotivation(m.id)} className="p-1.5 text-rose-600">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -519,20 +1099,15 @@ const AdminMonitoringView: React.FC = () => {
   return (
     <div className="space-y-4">
       <h1 className="font-heading text-xl font-bold">Exam Monitoring (Observable Events)</h1>
-      <p className="text-xs text-[#18243D]/70">
-        निगरानी घटनाएँ मानवीय समीक्षा के लिए अलग से दर्ज की जाती हैं और अंकों में स्वतः कटौती नहीं करतीं।
-      </p>
       {events.length === 0 ? (
         <div className="card-premium p-6 text-xs text-[#18243D]/60">कोई निगरानी घटना दर्ज नहीं है।</div>
       ) : (
-        <div className="space-y-2">
-          {events.map((ev) => (
-            <div key={ev.id} className="card-premium p-3 text-xs flex justify-between">
-              <span><strong>{ev.eventType}</strong> • {ev.examTitle}</span>
-              <span className="text-[#18243D]/60">{new Date(ev.createdAt).toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
+        events.map((ev) => (
+          <div key={ev.id} className="card-premium p-3 text-xs flex justify-between">
+            <span><strong>{ev.eventType}</strong> • {ev.examTitle}</span>
+            <span className="text-[#18243D]/60">{new Date(ev.createdAt).toLocaleString()}</span>
+          </div>
+        ))
       )}
     </div>
   );
@@ -542,7 +1117,7 @@ const AdminResultsView: React.FC = () => {
   const { attempts } = useApp();
   return (
     <div className="space-y-4">
-      <h1 className="font-heading text-xl font-bold">Student Results</h1>
+      <h1 className="font-heading text-xl font-bold">Student Results & Analytics</h1>
       {attempts.length === 0 ? (
         <div className="card-premium p-6 text-xs text-[#18243D]/60">अभी तक कोई परीक्षा परिणाम उपलब्ध नहीं है।</div>
       ) : (
@@ -556,23 +1131,6 @@ const AdminResultsView: React.FC = () => {
           </div>
         ))
       )}
-    </div>
-  );
-};
-
-const AdminAnalyticsView: React.FC = () => {
-  const { attempts } = useApp();
-  const avg =
-    attempts.length > 0
-      ? Math.round((attempts.reduce((s, a) => s + a.accuracyPct, 0) / attempts.length) * 10) / 10
-      : 0;
-  return (
-    <div className="space-y-4">
-      <h1 className="font-heading text-xl font-bold">Admin Analytics</h1>
-      <div className="card-premium p-5 text-xs space-y-2">
-        <div>Total Completed Attempts: <strong>{attempts.length}</strong></div>
-        <div>Overall Average Accuracy: <strong>{avg}%</strong></div>
-      </div>
     </div>
   );
 };

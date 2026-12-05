@@ -3,17 +3,19 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AppProvider, useApp } from './context/AppContext';
 import { AdminPortal } from './pages/admin/AdminPortal';
-import { LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthPages';
+import { AdminLoginPage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthPages';
 import { LandingPage } from './pages/public/LandingPage';
 import { AITeacherPage } from './pages/student/AITeacherPage';
 import { DailyNotesPage } from './pages/student/DailyNotesPage';
 import { ExamResultPage } from './pages/student/ExamResultPage';
 import { ExamRunnerPage } from './pages/student/ExamRunnerPage';
 import { MockTestsPage } from './pages/student/MockTestsPage';
+import { MotivationHubPage } from './pages/student/MotivationHubPage';
 import { MyLearningPage, MyProfilePage } from './pages/student/MyLearningAndProfile';
 import { MyPerformancePage } from './pages/student/MyPerformancePage';
 import { PaperLearningPage } from './pages/student/PaperLearningPage';
 import { StudentDashboard } from './pages/student/StudentDashboard';
+import { YouTubeHubPage } from './pages/student/YouTubeHubPage';
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useApp();
@@ -27,6 +29,7 @@ export const AppRoutes: React.FC = () => (
   <Routes>
     <Route path="/" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
+    <Route path="/admin/login" element={<AdminLoginPage />} />
     <Route path="/register" element={<RegisterPage />} />
     <Route path="/reset-password" element={<ResetPasswordPage />} />
     <Route path="/privacy" element={<LegalPage type="privacy" />} />
@@ -47,6 +50,8 @@ export const AppRoutes: React.FC = () => (
       <Route path="tests" element={<MockTestsPage />} />
       <Route path="results/:attemptId" element={<ExamResultPage />} />
       <Route path="notes" element={<DailyNotesPage />} />
+      <Route path="videos" element={<YouTubeHubPage />} />
+      <Route path="motivation" element={<MotivationHubPage />} />
       <Route path="ai-teacher" element={<AITeacherPage />} />
       <Route path="performance" element={<MyPerformancePage />} />
       <Route path="profile" element={<MyProfilePage />} />
