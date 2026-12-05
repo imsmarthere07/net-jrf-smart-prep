@@ -34,10 +34,12 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
   });
 
-  it('LandingPage footer exposes Owner Admin Login link to #/admin/login', () => {
+  it('LandingPage footer exposes only Owner Admin Login link (no student login/register)', () => {
     render(React.createElement(HashRouter, null, React.createElement(LandingPage)));
     const adminLink = screen.getByRole('link', { name: /Owner Admin Login/i });
     expect(adminLink).toHaveAttribute('href', '#/admin/login');
+    expect(screen.queryByRole('link', { name: /Student Login/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Register/i })).toBeNull();
   });
 
   it('AdminLoginPage renders blank owner credentials without sandbox bypass notice', () => {

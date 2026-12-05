@@ -163,9 +163,6 @@ export const LandingPage: React.FC = () => {
             <Link to="/terms" className="hover:text-white underline">
               Terms & Conditions
             </Link>
-            <Link to="/login" className="hover:text-white underline">
-              Student Login
-            </Link>
             <Link to="/admin/login" className="text-[#C7A45A] hover:text-white underline font-semibold">
               Owner Admin Login
             </Link>

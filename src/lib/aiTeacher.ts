@@ -189,10 +189,10 @@ export async function sendConversationalMessage(params: {
     questions
   );
 
-  // 1. Try secure Supabase Edge Function (OpenAI API)
+  // 1. Try secure Supabase Edge Function (OpenAI API) with fast fallback timeout
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data, error } = await supabase.functions.invoke('ai-teacher', {
+      const invokePromise = supabase.functions.invoke('ai-teacher', {
         body: {
           messages: messages.map((m) => ({ role: m.role, content: m.content })),
           paperScope,
@@ -211,6 +211,10 @@ export async function sendConversationalMessage(params: {
           stream: false,
         },
       });
+      const timeoutPromise = new Promise<{ data: null; error: Error }>((resolve) =>
+        setTimeout(() => resolve({ data: null, error: new Error('Edge function timeout') }), 2500)
+      );
+      const { data, error } = await Promise.race([invokePromise, timeoutPromise]);
 
       if (!error && data?.reply && !data?.fallback) {
         return {

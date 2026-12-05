@@ -4,7 +4,7 @@ import { AppShell } from './components/layout/AppShell';
 import { AppProvider } from './context/AppContext';
 import { hasAuthCallbackInUrl } from './lib/authCallback';
 import { AdminPortal } from './pages/admin/AdminPortal';
-import { AdminLoginPage, AuthCallbackPage, LegalPage, LoginPage, ResetPasswordPage } from './pages/public/AuthPages';
+import { AdminLoginPage, AuthCallbackPage, LegalPage, ResetPasswordPage } from './pages/public/AuthPages';
 import { LandingPage } from './pages/public/LandingPage';
 import { AITeacherPage } from './pages/student/AITeacherPage';
 import { DailyNotesPage } from './pages/student/DailyNotesPage';
@@ -25,10 +25,10 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 export const AppRoutes: React.FC = () => (
   <Routes>
     <Route path="/" element={<LandingPage />} />
-    <Route path="/login" element={<LoginPage />} />
+    <Route path="/login" element={<Navigate to="/app" replace />} />
     <Route path="/admin/login" element={<AdminLoginPage />} />
     <Route path="/auth/callback" element={<AuthCallbackPage />} />
-    <Route path="/register" element={<LoginPage />} />
+    <Route path="/register" element={<Navigate to="/app" replace />} />
     <Route path="/reset-password" element={<ResetPasswordPage />} />
     <Route path="/privacy" element={<LegalPage type="privacy" />} />
     <Route path="/terms" element={<LegalPage type="terms" />} />
