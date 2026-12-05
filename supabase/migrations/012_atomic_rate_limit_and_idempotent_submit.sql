@@ -114,12 +114,13 @@ BEGIN
 
   SELECT
     COUNT(*) FILTER (WHERE sr.selected_option IS NOT NULL AND qa.is_admin_approved = TRUE AND sr.selected_option = qa.correct_option),
-    COUNT(*) FILTER (WHERE sr.selected_option IS NOT NULL AND qa.is_admin_approved = TRUE AND sr.selected_option <> qa.correct_option),
-    COUNT(*) FILTER (WHERE sr.selected_option IS NULL)
-  INTO v_correct, v_incorrect, v_unattempted
+    COUNT(*) FILTER (WHERE sr.selected_option IS NOT NULL AND qa.is_admin_approved = TRUE AND sr.selected_option <> qa.correct_option)
+  INTO v_correct, v_incorrect
   FROM public.student_responses sr
   LEFT JOIN public.question_answers qa ON qa.question_id = sr.question_id
   WHERE sr.attempt_id = p_attempt_id;
+
+  v_unattempted := GREATEST(0, COALESCE(v_exam.total_questions, v_correct + v_incorrect) - v_correct - v_incorrect);
 
   v_obtained := GREATEST(0, (v_correct * COALESCE(v_exam.marks_per_question, 2)) - (v_incorrect * COALESCE(v_exam.negative_marks, 0)));
   v_acc := CASE WHEN (v_correct + v_incorrect) > 0 THEN ROUND((v_correct::NUMERIC / (v_correct + v_incorrect)) * 100, 1) ELSE 0 END;
