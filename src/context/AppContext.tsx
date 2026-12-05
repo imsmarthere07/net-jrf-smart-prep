@@ -176,9 +176,21 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+const GUEST_STUDENT_PROFILE: StudentAcademicProfile = {
+  ...DEFAULT_STUDENT_PROFILE,
+  studentId: 'guest-aspirant',
+  role: 'student',
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<StudentAcademicProfile | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(isSupabaseConfigured && supabase));
+  const [user, setUser] = useState<StudentAcademicProfile | null>(() => {
+    const saved = readJson<StudentAcademicProfile | null>(STORAGE_KEYS.PROFILE, null);
+    if (saved) {
+      return sanitizeUnauthorizedDefaults({ ...GUEST_STUDENT_PROFILE, ...saved, role: 'student' });
+    }
+    return GUEST_STUDENT_PROFILE;
+  });
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [registrationMode, setRegistrationModeState] = useState<'invite_only' | 'admin_approval'>(() =>
@@ -264,7 +276,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (sessionUser) {
         void hydrateUser(sessionUser.id, sessionUser.email || '');
       } else if (mounted) {
-        setUser(null);
         setAuthLoading(false);
       }
     });
@@ -276,7 +287,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (session?.user) {
         void hydrateUser(session.user.id, session.user.email || '');
       } else if (mounted) {
-        setUser(null);
         setAuthLoading(false);
       }
     });
