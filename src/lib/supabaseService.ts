@@ -1,0 +1,233 @@
+import { isSupabaseConfigured, supabase } from './supabase';
+import {
+  ExamAttemptRecord,
+  ProctoringEvent,
+  StudentAcademicProfile,
+  StudyMaterial,
+  StudyTask,
+} from '../types';
+
+export async function fetchStudentProfileFromDB(
+  userId: string
+): Promise<Partial<StudentAcademicProfile> | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('full_name, email, preferred_language, is_active, approval_status')
+    .eq('id', userId)
+    .maybeSingle();
+
+  const { data: academic } = await supabase
+    .from('student_profiles')
+    .select('*')
+    .eq('student_id', userId)
+    .maybeSingle();
+
+  const { data: roleRow } = await supabase
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (!profile) return null;
+
+  return {
+    studentId: userId,
+    fullName: profile.full_name || '',
+    email: profile.email,
+    preferredLanguage: profile.preferred_language || 'hi',
+    isActive: profile.is_active,
+    approvalStatus: profile.approval_status,
+    role: roleRow?.role === 'admin' ? 'admin' : 'student',
+    ...(academic
+      ? {
+          college: academic.college,
+          university: academic.university,
+          graduationDegree: academic.graduation_degree,
+          graduationYear: academic.graduation_year,
+          graduationPercentage: Number(academic.graduation_percentage),
+          pgDegree: academic.pg_degree,
+          pgSession: academic.pg_session,
+          targetExam: academic.target_exam,
+          targetGoal: academic.target_goal,
+          dailyStudyTargetMinutes: academic.daily_study_target_minutes,
+        }
+      : {}),
+  };
+}
+
+export async function syncStudentProfileToDB(profile: StudentAcademicProfile): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('profiles')
+    .update({
+      full_name: profile.fullName,
+      preferred_language: profile.preferredLanguage,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', profile.studentId);
+
+  await supabase.from('student_profiles').upsert(
+    {
+      student_id: profile.studentId,
+      college: profile.college,
+      university: profile.university,
+      graduation_degree: profile.graduationDegree,
+      graduation_year: profile.graduationYear,
+      graduation_percentage: profile.graduationPercentage,
+      pg_degree: profile.pgDegree,
+      pg_session: profile.pgSession,
+      target_exam: profile.targetExam,
+      target_goal: profile.targetGoal,
+      daily_study_target_minutes: profile.dailyStudyTargetMinutes,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'student_id' }
+  );
+}
+
+export async function syncExamAttemptToDB(attempt: ExamAttemptRecord): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  const { error: attemptErr } = await supabase.from('exam_attempts').upsert(
+    {
+      id: attempt.id,
+      exam_id: attempt.examId,
+      student_id: attempt.studentId,
+      started_at: attempt.startedAt,
+      server_deadline_at: attempt.serverDeadlineAt,
+      submitted_at: attempt.submittedAt,
+      status: attempt.status,
+      proctoring_consent_at: attempt.proctoringConsentAt,
+      obtained_marks: attempt.obtainedMarks,
+      total_marks: attempt.totalMarks,
+      correct_count: attempt.correctCount,
+      incorrect_count: attempt.incorrectCount,
+      unattempted_count: attempt.unattemptedCount,
+      accuracy_pct: attempt.accuracyPct,
+      active_time_seconds: attempt.activeTimeSeconds,
+    },
+    { onConflict: 'id' }
+  );
+
+  if (attemptErr) return;
+
+  const responseRows = Object.values(attempt.responses).map((r) => ({
+    attempt_id: attempt.id,
+    question_id: r.questionId,
+    selected_option: r.selectedOption,
+    question_status: r.status,
+    updated_at: new Date().toISOString(),
+  }));
+
+  if (responseRows.length > 0) {
+    await supabase
+      .from('student_responses')
+      .upsert(responseRows, { onConflict: 'attempt_id,question_id' });
+  }
+
+  const timeRows = Object.values(attempt.timeLogs).map((t) => ({
+    attempt_id: attempt.id,
+    question_id: t.questionId,
+    student_id: attempt.studentId,
+    first_opened_at: t.firstOpenedAt,
+    active_seconds: t.activeSeconds,
+    modification_count: t.modificationCount,
+    last_updated_at: t.lastUpdatedAt,
+  }));
+
+  if (timeRows.length > 0) {
+    await supabase
+      .from('question_time_logs')
+      .upsert(timeRows, { onConflict: 'attempt_id,question_id' });
+  }
+
+  if (attempt.proctoringEvents.length > 0) {
+    await syncProctoringEventsToDB(attempt.proctoringEvents);
+  }
+}
+
+export async function syncProctoringEventsToDB(events: ProctoringEvent[]): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || events.length === 0) return;
+  const rows = events.map((e) => ({
+    attempt_id: e.attemptId,
+    student_id: e.studentId,
+    event_type: e.eventType,
+    details: e.details || {},
+    created_at: e.createdAt,
+  }));
+  await supabase.from('proctoring_events').insert(rows);
+}
+
+export async function getPrivateStudyMaterialUrl(storagePath: string): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase || !storagePath) return null;
+  const { data, error } = await supabase.storage
+    .from('study-materials')
+    .createSignedUrl(storagePath, 300);
+  if (error) return null;
+  return data.signedUrl;
+}
+
+export async function uploadPrivateStudyPdf(
+  file: File,
+  paperType: string,
+  unitNumber: number
+): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const path = `${paperType}/unit-${unitNumber}/${Date.now()}-${file.name}`;
+  const { error } = await supabase.storage.from('study-materials').upload(path, file, {
+    cacheControl: '3600',
+    upsert: false,
+  });
+  return error ? null : path;
+}
+
+export async function syncStudyMaterialToDB(mat: StudyMaterial): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('study_materials').upsert(
+    {
+      id: mat.id,
+      paper_type: mat.paperType,
+      title: mat.title,
+      description: mat.description,
+      storage_path: mat.storagePath || `inline/${mat.id}`,
+      publish_date: mat.publishDate,
+      is_archived: mat.isArchived,
+    },
+    { onConflict: 'id' }
+  );
+}
+
+export async function syncStudyTaskToDB(task: StudyTask): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('study_tasks').upsert(
+    {
+      id: task.id,
+      student_id: task.studentId,
+      paper_type: task.paperType,
+      title: task.title,
+      scheduled_date: task.scheduledDate,
+      estimated_minutes: task.estimatedMinutes,
+      is_completed: task.isCompleted,
+      completed_at: task.completedAt || null,
+    },
+    { onConflict: 'id' }
+  );
+}
+
+export async function logAuditEvent(
+  actorId: string,
+  action: string,
+  entityType: string,
+  entityId?: string,
+  metadata?: Record<string, unknown>
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('audit_logs').insert({
+    actor_id: actorId,
+    action,
+    entity_type: entityType,
+    entity_id: entityId || null,
+    metadata: metadata || {},
+  });
+}

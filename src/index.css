@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --color-deep-navy: #18243D;
+    --color-royal-navy: #0A1F44;
+    --color-soft-lavender: #E9E3F7;
+    --color-warm-ivory: #FAF8F5;
+    --color-muted-gold: #C7A45A;
+    --color-electric-blue: #00AEEF;
+  }
+
+  html {
+    font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    background-color: #FAF8F5;
+    color: #18243D;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: 'Poppins', 'Noto Sans Devanagari', system-ui, sans-serif;
+  }
+}
+
+.card-premium {
+  background: #FFFFFF;
+  border: 1px solid rgba(24, 36, 61, 0.08);
+  border-radius: 1rem;
+  box-shadow: 0 4px 20px -2px rgba(24, 36, 61, 0.05), 0 1px 4px -1px rgba(24, 36, 61, 0.04);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #FAF8F5;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 36, 61, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 36, 61, 0.35);
+}

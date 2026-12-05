@@ -1,0 +1,106 @@
+import { ExamConfig, ExamQuestion, StudyMaterial } from '../types';
+import { TEST_1_PAPER_1 } from './test1Paper1';
+import { TEST_1_PAPER_2_PART_1 } from './test1Paper2Part1';
+import { TEST_1_PAPER_2_PART_2 } from './test1Paper2Part2';
+
+export const TEST_1_ALL_QUESTIONS: ExamQuestion[] = [
+  ...TEST_1_PAPER_1,
+  ...TEST_1_PAPER_2_PART_1,
+  ...TEST_1_PAPER_2_PART_2,
+];
+
+export const TEST_1_EXAMS: ExamConfig[] = [
+  {
+    id: 'exam-test1-combined',
+    title: 'UGC NET/JRF – MCQ Based Test 1 (Full Combined)',
+    mode: 'full_combined',
+    totalQuestions: 150,
+    totalMarks: 300,
+    marksPerQuestion: 2,
+    negativeMarks: 0,
+    durationMinutes: 180,
+    proctoringEnabled: true,
+    questionStart: 1,
+    questionEnd: 150,
+    isPublished: true,
+  },
+  {
+    id: 'exam-test1-paper1',
+    title: 'UGC NET/JRF – MCQ Based Test 1 (Paper 1 Practice)',
+    mode: 'paper_1_practice',
+    totalQuestions: 50,
+    totalMarks: 100,
+    marksPerQuestion: 2,
+    negativeMarks: 0,
+    durationMinutes: 60,
+    proctoringEnabled: true,
+    questionStart: 1,
+    questionEnd: 50,
+    isPublished: true,
+  },
+  {
+    id: 'exam-test1-paper2',
+    title: 'UGC NET/JRF – MCQ Based Test 1 (Paper 2 Political Science)',
+    mode: 'paper_2_practice',
+    totalQuestions: 100,
+    totalMarks: 200,
+    marksPerQuestion: 2,
+    negativeMarks: 0,
+    durationMinutes: 120,
+    proctoringEnabled: true,
+    questionStart: 51,
+    questionEnd: 150,
+    isPublished: true,
+  },
+];
+
+export const INITIAL_STUDY_MATERIALS: StudyMaterial[] = [
+  {
+    id: 'mat-p1-u1-levels',
+    paperType: 'paper_1',
+    unitNumber: 1,
+    topicTitle: 'Teaching: Concept, Objectives & Levels',
+    title: 'शिक्षण के स्तर: स्मृति, अवबोध और विमर्शी स्तर (Levels of Teaching)',
+    description: 'हर्बर्ट, मॉरिसन और हंट के शिक्षण स्तरों की सरल हिंदी में व्याख्या एवं मुख्य अंतर।',
+    contentHi: `1. स्मृति स्तर (Memory Level — Herbart): तथ्यों को याद रखने और दोहराने पर केंद्रित। यह सबसे निचला स्तर है।\n2. अवबोध स्तर (Understanding Level — Morrison): अवधारणाओं के अर्थ को समझने और संबंध जोड़ने पर बल।\n3. विमर्शी स्तर (Reflective Level — Hunt): समस्या-समाधान, आलोचनात्मक चिंतन (Critical Thinking) और परिकल्पनाओं के स्वतंत्र अन्वेषण पर आधारित उच्चतम स्तर।`,
+    contentEn: 'Memory Level (Herbart) focuses on recall; Understanding Level (Morrison) on grasping relationships; Reflective Level (Hunt) on critical thinking and problem-solving.',
+    publishDate: '2026-12-05',
+    isArchived: false,
+  },
+  {
+    id: 'mat-p1-u2-sampling',
+    paperType: 'paper_1',
+    unitNumber: 2,
+    topicTitle: 'Sampling, Hypothesis & Ethics',
+    title: 'प्रतिचयन विधियाँ एवं टाइप-I / टाइप-II त्रुटि',
+    description: 'स्तरीकृत यादृच्छिक प्रतिचयन और शून्य परिकल्पना परीक्षण की सटीक अवधारणा।',
+    contentHi: `• स्तरीकृत यादृच्छिक प्रतिचयन (Stratified Random Sampling): जनसंख्या को सजातीय उप-समूहों (Strata) में बाँटकर प्रत्येक से आनुपातिक यादृच्छिक प्रतिदर्श चुना जाता है।\n• टाइप-I त्रुटि (α): जब सत्य शून्य परिकल्पना (True Null Hypothesis) को गलती से अस्वीकार कर दिया जाए।\n• टाइप-II त्रुटि (β): जब असत्य शून्य परिकल्पना को स्वीकार कर लिया जाए।`,
+    contentEn: 'Stratified random sampling divides population into homogeneous strata; Type I error rejects a true null hypothesis.',
+    publishDate: '2026-12-05',
+    isArchived: false,
+  },
+  {
+    id: 'mat-p2-u1-rawls',
+    paperType: 'paper_2',
+    unitNumber: 1,
+    topicTitle: 'Concepts: Liberty, Justice, Equality & Power',
+    title: 'जॉन रॉल्स का न्याय सिद्धांत एवं यशायाह बर्लिन की स्वतंत्रता',
+    description: 'अज्ञानता का आवरण (Veil of Ignorance), मूल स्थिति और सकारात्मक बनाम नकारात्मक स्वतंत्रता।',
+    contentHi: `• जॉन रॉल्स (A Theory of Justice, 1971): 'अज्ञानता के आवरण' (Veil of Ignorance) के पीछे 'मूल स्थिति' (Original Position) में व्यक्ति निष्पक्ष न्याय के दो सिद्धांत चुनते हैं—समान स्वतंत्रता और भेद सिद्धांत (Difference Principle)।\n• यशायाह बर्लिन (Two Concepts of Liberty, 1958): नकारात्मक स्वतंत्रता (बाहरी हस्तक्षेप का अभाव) और सकारात्मक स्वतंत्रता (आत्म-नियंत्रण एवं स्व-निर्णय)।`,
+    contentEn: 'Rawls uses Veil of Ignorance for Justice as Fairness; Berlin distinguishes Negative and Positive Liberty.',
+    publishDate: '2026-12-05',
+    isArchived: false,
+  },
+  {
+    id: 'mat-p2-u7-constitution',
+    paperType: 'paper_2',
+    unitNumber: 7,
+    topicTitle: 'Constitutional Framework & Parliament',
+    title: 'प्रमुख संवैधानिक संशोधन एवं मूल ढांचा सिद्धांत',
+    description: '42वाँ, 44वाँ, 52वाँ, 61वाँ, 73वाँ, 101वाँ और 106वाँ संशोधन — परीक्षा हेतु त्वरित पुनरावृत्ति।',
+    contentHi: `• केशवानंद भारती बनाम केरल राज्य (1973): 13-न्यायाधीशों की पीठ ने संविधान के 'मूल ढांचे का सिद्धांत' (Basic Structure Doctrine) दिया।\n• 42वाँ संशोधन (1976): लघु संविधान।\n• 52वाँ संशोधन (1985): दसवीं अनुसूची (दलबदल विरोधी कानून)।\n• 61वाँ संशोधन (1988): मतदान आयु 21 से 18 वर्ष।\n• 106वाँ संशोधन (2023): नारी शक्ति वंदन अधिनियम (लोकसभा व विधानसभाओं में महिलाओं को 33% आरक्षण)।`,
+    contentEn: 'Quick revision of key Constitutional Amendments and Kesavananda Bharati (1973) Basic Structure Doctrine.',
+    publishDate: '2026-12-05',
+    isArchived: false,
+  },
+];
