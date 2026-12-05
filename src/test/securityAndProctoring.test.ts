@@ -43,31 +43,47 @@ describe('Security, Authentication & Proctoring Verification', () => {
     expect(screen.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '#/register');
   });
 
-  it('002_rls_policies.sql enforces column triggers and blocks mark, approval, role, and proctoring tampering', () => {
+  it('002_rls_policies.sql enforces server-side exam start, timing, audit, and anti-tampering rules', () => {
     const sql = rlsSql;
 
-    // Exam result & response immutability
+    // 1. Students cannot choose deadline/marks or directly INSERT/UPDATE exam_attempts
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.start_exam_attempt');
+    expect(sql).toContain('CREATE POLICY "Admins insert exam attempts"');
+    expect(sql).toContain('CREATE POLICY "Admins update exam attempts"');
+    expect(sql).toContain('CREATE POLICY "Admins delete exam attempts"');
     expect(sql).toContain('guard_exam_attempt_immutable_fields');
-    expect(sql).toContain('guard_student_response_scoring');
-    expect(sql).toContain('Admins delete exam attempts');
-    expect(sql).toContain('Admins delete responses');
 
-    // Profile approval & active flag protection
+    // 2. Cross-exam question injection & deadline check on student_responses
+    expect(sql).toContain('JOIN public.extracted_questions eq ON eq.paper_id = ex.paper_id');
+    expect(sql).toContain('a.server_deadline_at >= NOW()');
+    expect(sql).toContain('eq.is_published = TRUE');
+    expect(sql).toContain('guard_student_response_scoring');
+
+    // 3. Trusted question timing RPC & no student writes on question_time_logs
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.record_question_time');
+    expect(sql).toContain('CREATE POLICY "Admins manage time logs"');
+
+    // 4. Audit logs restricted to Admins / server-side RPCs (no student INSERT/UPDATE/DELETE)
+    expect(sql).toContain('CREATE POLICY "Admins read audit logs"');
+    expect(sql).toContain('CREATE POLICY "Admins insert audit logs"');
+    expect(sql).not.toContain('CREATE POLICY "Authenticated insert own audit logs"');
+
+    // 5. Profile approval & active flag protection
     expect(sql).toContain('guard_profile_admin_fields');
     expect(sql).toContain('Students cannot modify is_active or approval_status');
 
-    // Role escalation prevention
+    // 6. Role escalation prevention
     expect(sql).toContain('Admins insert roles');
     expect(sql).toContain('Admins update roles');
     expect(sql).toContain('Admins delete roles');
     expect(sql).toContain('SET search_path = public');
 
-    // Proctoring & performance protection
+    // 7. Proctoring & performance protection
     expect(sql).toContain('reviewed_by IS NULL AND review_note IS NULL');
     expect(sql).toContain('Admins update proctoring events');
     expect(sql).toContain('Admins manage student performance');
 
-    // Answer key & explanation protection (only after submit)
+    // 8. Answer key & explanation protection (only after submit)
     expect(sql).toContain("ea.status IN ('submitted', 'auto_submitted')");
   });
 
